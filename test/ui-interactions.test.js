@@ -2054,3 +2054,49 @@ test("data-close-tab 버튼 클릭 시 window.close()가 호출된다", () => {
   fire(win, doc.querySelector("[data-close-tab]"), "click");
   assert.equal(closed, true, "닫기 버튼이 window.close()를 호출한다");
 });
+
+// ── 청구서 작성 자동 저장(2026-11-13): 입력하면 저장 → 같은 항목으로 다시 열면 복원, 처음과 같아지면 삭제, 발행일은 제외 ──
+const composeHtml = () => {
+  const line = (kind, id, desc, amt, free) => `<div data-compose-line>
+    <input type="hidden" name="line_kind" value="${kind}" /><input type="hidden" name="line_id" value="${id}" />
+    <input name="line_date" value="" /><input name="line_desc" value="${desc}" /><input name="line_amount" value="${amt}" data-compose-amount />
+    <button type="button" data-compose-remove>x</button></div>`;
+  return `<form data-compose-form action="/invoices" method="post">
+    <input name="title" value="기본 제목" /><input name="issued_date" value="2026. 11. 13." />
+    <div data-compose-lines>${line("session", 5, "10월 3일 녹음", "300,000")}${line("free", "", "", "")}</div>
+    <template data-compose-free-template>${line("free", "", "", "")}</template>
+    <button type="button" data-compose-add>+</button>
+    <input name="discount_amount" data-compose-discount /><input name="discount_pct" data-compose-pct />
+    <input type="checkbox" name="vat_included" value="1" checked data-compose-vat />
+    <span data-compose-saved></span><span data-compose-supply></span><span data-compose-tax></span><span data-compose-total></span>
+  </form>`;
+};
+test("청구서 작성 자동 저장: 입력 저장 → 재진입 복원(발행일 제외) → 원상태면 삭제", async () => {
+  const a = mountDom(composeHtml());
+  const title = a.doc.querySelector('input[name="title"]');
+  title.value = "내가 바꾼 제목"; fire(a.win, title, "input");
+  const row = a.doc.querySelector("[data-compose-lines] [data-compose-line]");
+  row.querySelector('input[name="line_amount"]').value = "450,000"; fire(a.win, row.querySelector('input[name="line_amount"]'), "input");
+  const free = a.doc.querySelectorAll("[data-compose-line]")[1];
+  free.querySelector('input[name="line_desc"]').value = "계약금"; free.querySelector('input[name="line_amount"]').value = "100,000";
+  fire(a.win, free.querySelector('input[name="line_desc"]'), "input");
+  await new Promise((r) => setTimeout(r, 500));
+  const stored = a.win.localStorage.getItem("invcompose:session5");
+  assert.ok(stored, "저장됨");
+  assert.ok(!stored.includes("2026. 11. 13"), "발행일은 저장 안 함");
+
+  const b = mountDom(composeHtml(), { storage: { "invcompose:session5": stored } });
+  assert.equal(b.doc.querySelector('input[name="title"]').value, "내가 바꾼 제목");
+  const rows = b.doc.querySelectorAll("[data-compose-line]");
+  assert.equal(rows[0].querySelector('input[name="line_amount"]').value, "450,000", "대기함 줄 금액 복원");
+  assert.equal(rows[1].querySelector('input[name="line_desc"]').value, "계약금", "자유 줄 복원");
+  assert.equal(rows[rows.length - 1].querySelector('input[name="line_desc"]').value, "", "끝에 빈 자유 줄 유지");
+
+  // 처음 모습으로 되돌리면 저장본 삭제
+  const c = mountDom(composeHtml());
+  const t = c.doc.querySelector('input[name="title"]');
+  t.value = "x"; fire(c.win, t, "input"); await new Promise((r) => setTimeout(r, 500));
+  assert.ok(c.win.localStorage.getItem("invcompose:session5"));
+  t.value = "기본 제목"; fire(c.win, t, "input"); await new Promise((r) => setTimeout(r, 500));
+  assert.equal(c.win.localStorage.getItem("invcompose:session5"), null);
+});

@@ -248,6 +248,7 @@ function composePage({ lines, projects, values = {}, error = "", skipped = 0 }) 
           <button class="btn-ghost" type="submit" formmethod="get" formaction="${act("거래명세서")}" formtarget="_blank">거래명세서</button>
         </div>
         <div class="flex items-center gap-2">
+          <span class="text-xs text-muted" data-compose-saved aria-live="polite"></span>
           <a href="/invoices/inbox" class="btn-ghost">취소</a>
           <button class="btn-primary" type="submit" data-compose-submit>청구서 발행 <span data-inv-doc>(계산서 발행)</span></button>
         </div>

@@ -3676,5 +3676,101 @@ document.addEventListener("click", function (e) {
       if (zero) zero.value = "1";
     } else if (zero) zero.value = "0";
   });
+
+  // ── 자동 저장(2026-11-13 사용자 요청 '작성하던 거 자동 저장') ──
+  // 이 브라우저의 localStorage에만 보관 → 같은 항목 조합으로 다시 열면 복원, 발행하면 삭제.
+  // ⚠️ 발행일(issued_date)은 저장하지 않는다 — '발행하는 날'이라 항상 오늘(옛 초안이 과거 일자로 발행시키던 위험, 2026-07-15).
+  // ⚠️ 처음 모습과 같아지면 저장본을 지운다 — 건드리지도 않은 기본값이 며칠 뒤 되살아나지 않게.
+  var payer = form.querySelector("[data-picker-combo]");
+  var titleEl = form.querySelector('input[name="title"]');
+  var pemail = form.querySelector("[data-payer-email]");
+  var pemailSet = form.querySelector("[data-payer-email-set]");
+  var sig = [];
+  Array.prototype.forEach.call(lines(), function (row) {
+    var k = row.querySelector('input[name="line_kind"]'), id = row.querySelector('input[name="line_id"]');
+    if (k && k.value !== "free" && id) sig.push(k.value + id.value);
+  });
+  var KEY = "invcompose:" + (sig.sort().join(",") || "free");
+  function lineVal(row, name) { var el = row.querySelector('[name="' + name + '"]'); return el ? el.value : ""; }
+  function snapshot() {
+    var p = null;
+    if (payer) {
+      var c = payer.querySelector("[data-pk-cid]"), pp = payer.querySelector("[data-pk-pid]"), i = payer.querySelector("[data-pk-input]");
+      p = { cid: c ? c.value : "", pid: pp ? pp.value : "", label: i ? i.value : "" };
+    }
+    var ls = [];
+    Array.prototype.forEach.call(lines(), function (row) {
+      if (isBlankFree(row)) return;
+      ls.push({ k: lineVal(row, "line_kind"), i: lineVal(row, "line_id"), d: lineVal(row, "line_date"), t: lineVal(row, "line_desc"), a: lineVal(row, "line_amount") });
+    });
+    return {
+      p: p, t: titleEl ? titleEl.value : "", da: disc ? disc.value : "", dp: pct ? pct.value : "",
+      vat: vat ? !!vat.checked : true, pe: pemail ? pemail.value : "", pes: pemailSet ? pemailSet.value : "0", l: ls
+    };
+  }
+  var initial = null;
+  var saveT = null;
+  function persist() {
+    try {
+      var cur = JSON.stringify(snapshot());
+      if (cur === initial) localStorage.removeItem(KEY); else localStorage.setItem(KEY, cur);
+      var tag = form.querySelector("[data-compose-saved]");
+      if (tag) { tag.textContent = cur === initial ? "" : "자동 저장됨 ✓"; }
+    } catch (_e) {}
+  }
+  function schedule() { if (saveT) clearTimeout(saveT); saveT = setTimeout(persist, 400); }
+
+  var saved = null;
+  try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (_e) { saved = null; }
+  initial = JSON.stringify(snapshot()); // 복원 전 모습 = 서버가 준 기본값
+  if (saved && typeof saved === "object" && Array.isArray(saved.l)) {
+    if (saved.p && payer && payer.__pkSet) payer.__pkSet(saved.p);
+    if (titleEl && saved.t != null) titleEl.value = saved.t;
+    if (disc && saved.da != null) disc.value = saved.da;
+    if (pct && saved.dp != null) pct.value = saved.dp;
+    if (vat) vat.checked = !!saved.vat;
+    if (pemail && saved.pe != null) { pemail.value = saved.pe; if (pemailSet) pemailSet.value = saved.pes === "1" ? "1" : "0"; } // __pkSet 프리필 뒤에
+    // 줄: 대기함 항목은 같은 항목끼리 맞춰 설명·금액 복원(빼 둔 줄은 그대로 뺀 채), 자유 줄은 저장본대로 다시 만든다.
+    var byKey = {};
+    saved.l.forEach(function (s) { if (s.k !== "free") byKey[s.k + s.i] = s; });
+    Array.prototype.forEach.call(lines(), function (row) {
+      var k = lineVal(row, "line_kind"), id = lineVal(row, "line_id");
+      if (k === "free") { if (row.parentNode) row.parentNode.removeChild(row); return; }
+      var s = byKey[k + id];
+      if (!s) { if (row.parentNode) row.parentNode.removeChild(row); return; }
+      var d = row.querySelector('input[name="line_desc"]'), a = row.querySelector('input[name="line_amount"]');
+      if (d) d.value = s.t; if (a) a.value = s.a;
+    });
+    if (box && tpl) {
+      saved.l.forEach(function (s) {
+        if (s.k !== "free") return;
+        var wrap = document.createElement("div");
+        wrap.innerHTML = tpl.innerHTML;
+        var line = wrap.firstElementChild;
+        if (!line) return;
+        var dt = line.querySelector('input[name="line_date"]'), d2 = line.querySelector('input[name="line_desc"]'), a2 = line.querySelector('input[name="line_amount"]');
+        if (dt) dt.value = s.d; if (d2) d2.value = s.t; if (a2) a2.value = s.a;
+        box.appendChild(line);
+      });
+      if (box.lastElementChild && !isBlankFree(box.lastElementChild)) { // 입력할 빈 자유 줄 하나는 항상 남긴다
+        var w2 = document.createElement("div"); w2.innerHTML = tpl.innerHTML;
+        if (w2.firstElementChild) box.appendChild(w2.firstElementChild);
+      }
+    }
+    if (window.__toast) window.__toast("작성 중이던 내용을 불러왔습니다.");
+  }
+  form.addEventListener("input", schedule);
+  form.addEventListener("change", schedule);
+  form.addEventListener("click", function (e) {
+    if (e.target.closest && (e.target.closest("[data-compose-remove]") || e.target.closest("[data-compose-add]") || e.target.closest("[data-payer-suggest]"))) schedule();
+  });
+  window.addEventListener("pagehide", function () { if (saveT) { clearTimeout(saveT); persist(); } });
+  // 발행하면 삭제 — 막힌 제출(항목 없음·0원 취소)은 유지, 미리보기 PDF는 대상 아님.
+  form.addEventListener("submit", function (e) {
+    if (e.defaultPrevented) return;
+    if (e.submitter && e.submitter.getAttribute("formtarget") === "_blank") return;
+    if (saveT) clearTimeout(saveT);
+    try { localStorage.removeItem(KEY); } catch (_e) {}
+  });
   update();
 })();
