@@ -19,6 +19,8 @@ const { docNumberWithType } = require("./config"); // 문서 유형별 번호(�
 const FONT_DIR = path.join(__dirname, "../public/fonts");
 const FONT_REGULAR = path.join(FONT_DIR, "NotoSansKR-Regular.ttf");
 const FONT_BOLD = path.join(FONT_DIR, "NotoSansKR-Bold.ttf");
+const FALLBACK_REGULAR = path.join(FONT_DIR, "NotoSans-Regular.ttf");
+const FALLBACK_BOLD = path.join(FONT_DIR, "NotoSans-Bold.ttf");
 
 const CANVAS_W = 1240; // 옛 SVG 캔버스(좌표 기준) — 수치를 바꾸지 않으려고 유지
 const CANVAS_H = 1754;
@@ -32,6 +34,10 @@ function commas(n) {
 function won(n) {
   return "₩" + commas(n);
 }
+
+// 기본 폰트에 없는 라틴 글자(ş·Ł·ź 등 — 해외 공연장·도시명)는 대체 폰트로 그리고,
+// 거기에도 없으면 부호를 뗀다(안 그러면 네모로 나간다).
+const NO_DECOMPOSE = { "Ł": "L", "ł": "l", "Đ": "D", "đ": "d", "ı": "i" };
 
 /** 과도하게 긴 값은 말줄임해 컬럼 밖 오버플로를 막는다. */
 function truncate(s, n) {
@@ -79,15 +85,51 @@ const C = {
 /** 그리기 헬퍼 묶음 — 옛 text()/line()/rect()와 같은 인자, 반환 대신 doc에 그린다. */
 function painter(doc) {
   const font = (weight) => (weight >= 600 ? FONT_BOLD : FONT_REGULAR);
+  const has = (path_, c) => {
+    doc.font(path_);
+    return doc._font.font.hasGlyphForCodePoint(c.codePointAt(0));
+  };
+  // 문자열을 폰트별 토막으로 — 대부분은 기본 폰트 한 토막.
+  const runs = (str, weight) => {
+    const main = font(weight);
+    const alt = weight >= 600 ? FALLBACK_BOLD : FALLBACK_REGULAR;
+    const out = [];
+    for (const c of str) {
+      let f = main;
+      let ch = c;
+      if (!has(main, c)) {
+        if (has(alt, c)) f = alt;
+        else ch = NO_DECOMPOSE[c] || c.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      }
+      const last = out[out.length - 1];
+      if (last && last.f === f) last.s += ch;
+      else out.push({ f, s: ch });
+    }
+    return out;
+  };
+  const measure = (str, size, weight) =>
+    runs(str, weight).reduce((sum, r) => sum + doc.font(r.f).fontSize(size).widthOfString(r.s), 0);
   return {
-    text(x, y, s, { size = 22, weight = 400, anchor = "start", color = C.ink } = {}) {
-      const str = String(s == null ? "" : s);
-      doc.font(font(weight)).fontSize(size).fillColor(color);
-      const w = doc.widthOfString(str);
-      const px = anchor === "end" ? x - w : x;
-      // SVG y=베이스라인, PDFKit y=텍스트 상단 → ascender만큼 올린다.
-      const ascent = (doc._font.ascender / 1000) * size;
-      doc.text(str, px, y - ascent, { lineBreak: false });
+    width(s, size, weight) {
+      return measure(String(s), size, weight);
+    },
+    text(x, y, s, { size = 22, weight = 400, anchor = "start", color = C.ink, maxWidth = 0 } = {}) {
+      let str = String(s == null ? "" : s);
+      // 폭 제한: 넘치면 뒤를 잘라 말줄임(글자 수가 아니라 실제 폭 — 영문 이름은 좁아 더 많이 들어간다).
+      if (maxWidth && measure(str, size, weight) > maxWidth) {
+        const chars = Array.from(str);
+        while (chars.length && measure(`${chars.join("")}…`, size, weight) > maxWidth) chars.pop();
+        str = `${chars.join("")}…`;
+      }
+      let px = anchor === "end" ? x - measure(str, size, weight) : x;
+      for (const r of runs(str, weight)) {
+        doc.font(r.f).fontSize(size).fillColor(color);
+        // SVG y=베이스라인, PDFKit y=텍스트 상단 → 그 폰트의 ascender만큼 올린다.
+        const ascent = (doc._font.ascender / 1000) * size;
+        const w = doc.widthOfString(r.s);
+        doc.text(r.s, px, y - ascent, { lineBreak: false });
+        px += w;
+      }
     },
     line(x1, y1, x2, y2, color = C.line, w = 1) {
       doc.moveTo(x1, y1).lineTo(x2, y2).lineWidth(w).strokeColor(color).stroke();
@@ -224,7 +266,8 @@ function drawPages(doc, { studio, client, invoice, items, logo, docType }) {
         headDraw(p);
         tableHead(p, tableY);
         for (const r of rows) {
-          p.text(M + 18, r.ry + 38, truncate(r.label, 44), { size: 19, weight: 600 });
+          // 금액 칸(오른쪽 170) 앞까지.
+          p.text(M + 18, r.ry + 38, r.label, { size: 19, weight: 600, maxWidth: right - M - 36 - 170 });
           p.text(right - 18, r.ry + 38, won(r.amount), { size: 19, weight: 600, anchor: "end" });
           const lineY = r.ry + ROW_H;
           p.line(M, lineY, right, lineY, C.rowLine);
@@ -275,7 +318,9 @@ function drawPages(doc, { studio, client, invoice, items, logo, docType }) {
       }
       // 납부하실금액(강조)
       p.line(sumLabelX, payLineY, right, payLineY, C.line, 1.5);
-      p.text(sumLabelX, paySy + 14, payLabel, { size: 27, weight: 700 });
+      // 금액이 커서(1억 이상) 라벨과 닿으면 라벨을 왼쪽으로 민다.
+      const payX = Math.min(sumLabelX, right - 18 - p.width(won(grand), 31, 700) - 24 - p.width(payLabel, 27, 700));
+      p.text(payX, paySy + 14, payLabel, { size: 27, weight: 700 });
       p.text(right - 18, paySy + 14, won(grand), { size: 31, weight: 700, anchor: "end" });
     };
   }
@@ -304,6 +349,8 @@ function renderInvoicePdf(data) {
     try {
       doc.registerFont(FONT_REGULAR, FONT_REGULAR);
       doc.registerFont(FONT_BOLD, FONT_BOLD);
+      doc.registerFont(FALLBACK_REGULAR, FALLBACK_REGULAR);
+      doc.registerFont(FALLBACK_BOLD, FALLBACK_BOLD);
       drawPages(doc, data);
       doc.end();
     } catch (e) {

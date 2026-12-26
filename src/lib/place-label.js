@@ -63,4 +63,26 @@ function placeLabel(details) {
   return clean(isKR ? koreanLabel(details) : foreignLabel(details, country));
 }
 
-module.exports = { placeLabel, MAX_LEN };
+// 국내 광역 단위의 짧은 이름 — "서울특별시"→서울, "경상북도"→경북(남·북도는 첫·셋째 글자).
+function krRegion(location) {
+  const t = location.split(/[\s,]+/).find((w) => /(특별시|광역시|특별자치시|특별자치도|도)$/.test(w) && w.length >= 3);
+  if (!t) return "";
+  return /^(충청|전라|경상).도$/.test(t) ? t[0] + t[2] : t.slice(0, 2);
+}
+
+/**
+ * 청구 항목 이름에 붙는 "지역 · 공연장"(2026-12-27 사용자 요청). 라벨이 없는 일정은 빈 문자열.
+ * 국내 = 광역 이름 + 라벨(라벨이 이미 공연장 이름). 해외 = 라벨(국가 도시) + 주소 첫 토막(공연장 이름).
+ * "일본 오사카부 … 오릭스 극장"처럼 국가로 시작하는 주소는 공연장 위치를 알 수 없어 라벨만 쓴다.
+ */
+function venueLabel(location, label) {
+  if (!label) return "";
+  const addr = String(location || "").trim();
+  if (/^대한민국\s|\s대한민국$/.test(addr)) return [krRegion(addr), label].filter(Boolean).join(" · ");
+  const parts = addr.split(/,| - /);
+  if (parts.length < 2 || addr.startsWith(label.split(" ")[0] + " ")) return label;
+  const venue = parts[0].trim();
+  return !venue || label.includes(venue) ? label : `${label} · ${venue}`;
+}
+
+module.exports = { placeLabel, venueLabel, MAX_LEN };

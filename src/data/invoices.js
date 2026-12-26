@@ -1,4 +1,5 @@
 "use strict";
+const { venueLabel } = require("../lib/place-label");
 
 /**
  * 청구(invoices) 도메인 — 금액/상태 파생, 채번, 청구 초안·생성·삭제, 목록·통계, 청구 후보/스냅샷.
@@ -371,13 +372,13 @@ function invoiceAmountsFromSupply(supply, discount, vatIncluded = true) {
  * 청구 초안 계산(읽기 전용, 쓰기 없음) — 청구서 생성과 미리보기 PDF가 공유.
  * 선택 작업/세션 + 폼 입력 금액 → 라인아이템·공급가·할인·VAT·총액·청구처 계산. 반환: null(권한 없음) 또는 draft 객체.
  */
-/** 세션 라인 기본 설명 — "10월 2일 · 아티스트 · 녹음"(다일 종일은 "9월 1일~9월 4일"), 외부 장소면 끝에 장소 라벨("… · 공연 · 프랑스 Paris"). 청구서에서 고칠 수 있다. */
+/** 세션 라인 기본 설명 — "10월 2일 · 아티스트 · 녹음"(다일 종일은 "9월 1일~9월 4일"), 외부 장소면 끝에 지역·공연장("… · 공연 · 프랑스 Paris · Adidas Arena"). 청구서에서 고칠 수 있다. */
 function sessionLineLabel(s, artist, { withTime = false } = {}) {
   // 같은 날짜에 세션이 둘 이상이면 시작 시간을 붙여 구분한다(2026-08-22 사용자 리포트 — 설명이 같아 중복처럼 보였다).
   const dateLabel = s.all_day && s.end_date && s.end_date !== s.session_date
     ? `${formatYmdShort(s.session_date)}~${formatYmdShort(s.end_date)}`
     : formatYmdShort(s.session_date) + (withTime && s.start_time ? ` ${s.start_time}` : "");
-  return [dateLabel, artist, s.session_type, s.location_label].filter(Boolean).join(" · ");
+  return [dateLabel, artist, s.session_type, venueLabel(s.location, s.location_label)].filter(Boolean).join(" · ");
 }
 /** 작업 라인 기본 설명 — "곡명(없으면 프로젝트 이름) - 종류". */
 function taskLineLabel(t, projectTitle) {

@@ -233,3 +233,14 @@ test("제목: 공백만 든 아티스트·회사는 없는 것으로 본다(눈�
   assert.equal(eventInputForSession({ ...base }, { title: "넷플릭스 흑백가수", artist: "   ", production_company: "뮤직팜" }).title, "넷플릭스 흑백가수 · 뮤직팜 [녹음]");
   assert.equal(eventInputForSession({ ...base }, { title: "넷플릭스 흑백가수", artist: "", production_company: " " }).title, "넷플릭스 흑백가수 [녹음]");
 });
+
+test("청구 항목용 지역·공연장 — 국내는 광역+라벨, 해외는 라벨+주소 첫 토막, 못 가르면 라벨만", () => {
+  const { venueLabel } = require("../src/lib/place-label");
+  assert.equal(venueLabel("대한민국 서울특별시 송파구 올림픽로 잠실실내체육관", "잠실실내체육관"), "서울 · 잠실실내체육관");
+  assert.equal(venueLabel("대한민국 경상북도 경주시 경주실내체육관", "경주실내체육관"), "경북 · 경주실내체육관");
+  assert.equal(venueLabel("HENECIA CO., 사평대로28길 서초구 서울특별시 대한민국", "HENECIA CO."), "서울 · HENECIA CO.");
+  assert.equal(venueLabel("Movistar Arena - Avenida Beauchef, 산티아고, 칠레", "칠레 Santiago"), "칠레 Santiago · Movistar Arena");
+  assert.equal(venueLabel("일본 오사카부 오사카시 니시구 신마치 1 Chome−14−15 오릭스 극장", "일본 Osaka"), "일본 Osaka");
+  assert.equal(venueLabel("Grand Prairie (공연장 미정)", "미국 Grand Prairie"), "미국 Grand Prairie");
+  assert.equal(venueLabel("상상마당", null), "");
+});

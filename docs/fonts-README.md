@@ -30,3 +30,7 @@ PDF의 `/BaseFont`가 이 잘못된 PostScript명을 쓰게 된다(2026-07-28 �
 `NotoSansCJKKR-Regular`/`NotoSansCJKKR-Bold`로 나오는지 확인할 것(`fontTools.ttLib.TTFont(f)['name'].getDebugName(6)`).
 
 라이선스: SIL Open Font License 1.1 (임베드 자유).
+
+## 대체 폰트(라틴 확장)
+`public/fonts/NotoSans-{Regular,Bold}.ttf` — CJK 빌드에 없는 `ş`·`Ł`·`ź` 같은 글자만 이 폰트로 그린다(해외 공연장·도시명).
+출처: github.com/notofonts/notofonts.github.io `fonts/NotoSans/hinted/ttf/` (2026-12-27 받음, SIL OFL 1.1).
