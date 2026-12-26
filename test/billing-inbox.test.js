@@ -177,6 +177,16 @@ test("작성 화면 라인: 고른 키만(청구 불가 건은 skipped), 같은 
   assert.notEqual(descs[0], descs[1], "같은 날짜 두 세션이 중복처럼 보이지 않게");
 });
 
+test("라인 설명: 외부 장소 라벨이 있으면 끝에 붙는다 — 투어처럼 종류가 같은 일정을 지역으로 구분", () => {
+  const p = project("투어", { artist: "태민" });
+  const s = session(p, { date: "2026-10-28", type: "공연" });
+  d.prepare("UPDATE sessions SET location_label = '멕시코 Monterrey' WHERE id = ?").run(s);
+  const want = "10월 28일 · 태민 · 공연 · 멕시코 Monterrey";
+  assert.equal(D.composeLinesForKeys([`s${s}`]).lines[0].label, want);
+  const inv = D.createInvoice(CHIEF, { payerId: PAYER, lines: [{ kind: "session", id: s, amount: "1" }] });
+  assert.equal(D.listInvoiceItemsForInvoice(CHIEF, inv.id).rows[0].description, want);
+});
+
 test("매출 상세: 청구서 단위 그대로 — 작업 종류·세부·항목 수가 라인에서 파생된다", () => {
   const p = project("매출파생");
   const s1 = session(p);
