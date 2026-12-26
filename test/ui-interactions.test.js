@@ -2100,3 +2100,14 @@ test("청구서 작성 자동 저장: 입력 저장 → 재진입 복원(발행�
   t.value = "기본 제목"; fire(c.win, t, "input"); await new Promise((r) => setTimeout(r, 500));
   assert.equal(c.win.localStorage.getItem("invcompose:session5"), null);
 });
+
+test("청구서 작성 자동 저장: 발행하면 페이지를 떠날 때 다시 저장되지 않는다", async () => {
+  const a = mountDom(composeHtml());
+  const title = a.doc.querySelector('input[name="title"]');
+  title.value = "발행할 제목"; fire(a.win, title, "input");
+  await new Promise((r) => setTimeout(r, 500));
+  const form = a.doc.querySelector("[data-compose-form]");
+  form.dispatchEvent(new a.win.Event("submit", { bubbles: true, cancelable: true }));
+  a.win.dispatchEvent(new a.win.Event("pagehide"));
+  assert.equal(a.win.localStorage.getItem("invcompose:session5"), null);
+});

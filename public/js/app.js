@@ -3769,7 +3769,9 @@ document.addEventListener("click", function (e) {
   form.addEventListener("submit", function (e) {
     if (e.defaultPrevented) return;
     if (e.submitter && e.submitter.getAttribute("formtarget") === "_blank") return;
+    // saveT를 비워야 이동 직전 pagehide가 다시 저장하지 않는다.
     if (saveT) clearTimeout(saveT);
+    saveT = null;
     try { localStorage.removeItem(KEY); } catch (_e) {}
   });
   update();
