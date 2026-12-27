@@ -2593,7 +2593,7 @@ function announceParty(detail) { if (detail && detail.id && detail.name) documen
     if (emailInput) emailInput.addEventListener("input", function () { if (emailSet) emailSet.value = "1"; }); // 직접 입력 = 사용자 결정
     function applyDoc(it) {
       // 개인이라도 사업자등록번호가 있으면 계산서(it.biz) — views.invoices.taxDocOf와 같은 규칙.
-      if (docLabel) docLabel.textContent = (it && !it.co && !it.biz) ? "(현금영수증 발행)" : "(계산서 발행)";
+      if (docLabel) docLabel.textContent = (it && !it.co && !it.biz) ? "현금영수증" : "계산서";
       if (fixBox) {
         if (it && it.warn) {
           if (warnEl) warnEl.textContent = "⚠️ " + it.warn;
@@ -2615,7 +2615,7 @@ function announceParty(detail) { if (detail && detail.id && detail.name) documen
           var isBiz = false;
           for (var i = 0; i < taxRadios.length; i++) if (taxRadios[i].checked && taxRadios[i].value === "biz") isBiz = true;
           if (fixInput) fixInput.placeholder = isBiz ? "사업자등록번호 (예: 000-00-00000)" : "현금영수증 정보 (휴대폰 번호 등)";
-          if (docLabel) docLabel.textContent = isBiz ? "(계산서 발행)" : "(현금영수증 발행)";
+          if (docLabel) docLabel.textContent = isBiz ? "계산서" : "현금영수증";
         }
       });
     }
@@ -2667,7 +2667,7 @@ function announceParty(detail) { if (detail && detail.id && detail.name) documen
       view = (q ? comboRankSort(items, q, function (it) { return [it.label, it.sub]; }) : items).slice(0, 15);
       pop.innerHTML = view.length
         ? view.map(function (it, i) { return '<button type="button" class="' + rowCls + '" data-idx="' + i + '"><span class="truncate text-fg">' + esc(it.label) + '</span><span class="shrink-0 text-xs text-muted">' + esc(it.sub || "") + '</span></button>'; }).join("")
-        : '<div class="px-3 py-2 text-sm text-muted">검색 결과 없음 · 비워 두면 자동 연결</div>';
+        : '<div class="px-3 py-2 text-sm text-muted">검색 결과 없음</div>';
       show();
     }
     function pick(it) { if (!it) return; input.value = labelFull(it); cid.value = it.cid || ""; pid.value = it.pid || ""; applyDoc(it); fireInput(); hide(); }
@@ -3661,75 +3661,47 @@ document.addEventListener("click", function (e) {
   refresh();
 })();
 
-// 청구 대기함(개편 3단계, 2026-10-13): 선택 개수 표시 + 프로젝트별 '모두 선택' + 아무것도 안 고르고 제출 막기.
+// 청구 대기: 고른 수 + 프로젝트별 전체 고르기. 하나라도 고르면 아래 줄로만 만든다(프로젝트 단추는 감춘다 — 고른 것과 다른 것이 열리지 않게).
 (function () {
   "use strict";
   var form = document.querySelector("[data-inbox-form]");
   if (!form) return;
-  var countEl = form.querySelector("[data-inbox-count]");
-  function boxes() { return form.querySelectorAll("[data-inbox-item]"); }
+  var each = function (list, fn) { Array.prototype.forEach.call(list, fn); };
+  var picked = function (root) { return Array.prototype.filter.call(root.querySelectorAll("[data-inbox-item]"), function (b) { return b.checked; }); };
+  var bar = form.querySelector("[data-inbox-bar]");
   function refresh() {
-    var n = 0;
-    Array.prototype.forEach.call(boxes(), function (cb) { if (cb.checked) n++; });
-    if (countEl) countEl.textContent = n ? "선택 " + n + "건" : "항목을 고르세요";
-    // 묶음별 선택 수 — 접힌 묶음에서도 무엇을 골랐는지 보이게(2026-10-13 기본 접힘).
-    Array.prototype.forEach.call(form.querySelectorAll("[data-inbox-group]"), function (g) {
-      var m = 0;
-      Array.prototype.forEach.call(g.querySelectorAll("[data-inbox-item]"), function (cb) { if (cb.checked) m++; });
-      var el = g.querySelector("[data-inbox-group-count]");
-      if (el) el.textContent = m ? m + "건 선택됨" : "";
-      var btn = g.querySelector("[data-inbox-select-all]");
-      var all = g.querySelectorAll("[data-inbox-item]");
-      if (btn) btn.textContent = all.length && m === all.length ? "선택 해제" : "모두 선택";
+    var n = picked(form).length, payers = [];
+    each(form.querySelectorAll("[data-inbox-group]"), function (g) {
+      var all = g.querySelector("[data-inbox-all]"), total = g.querySelectorAll("[data-inbox-item]").length, m = picked(g).length;
+      if (m && payers.indexOf(g.getAttribute("data-payer")) < 0) payers.push(g.getAttribute("data-payer"));
+      all.hidden = !total;
+      all.checked = total > 0 && m === total;
+      all.indeterminate = m > 0 && m < total;
+      var bill = g.querySelector("[data-inbox-bill]");
+      if (bill) bill.style.visibility = n ? "hidden" : "";
     });
+    // 고른 프로젝트의 예상 청구처가 모두 같을 때만 채워 연다. 하나라도 다르거나 모르면 비운다.
+    form.querySelector("[data-inbox-payer]").value = payers.length === 1 ? payers[0] : "";
+    if (bar) {
+      bar.style.display = n ? "" : "none";
+      bar.querySelector("[data-inbox-count]").textContent = n + "건 선택";
+    }
     return n;
   }
-  form.addEventListener("change", function (e) { if (e.target && e.target.hasAttribute && e.target.hasAttribute("data-inbox-item")) refresh(); });
-  Array.prototype.forEach.call(form.querySelectorAll("[data-inbox-select-all]"), function (btn) {
-    btn.addEventListener("click", function (e) {
-      e.preventDefault(); // 접힌 줄(summary) 안의 버튼 — 고르기만 하고 펼침/접힘은 건드리지 않는다
-      var group = btn.closest("[data-inbox-group]");
-      if (!group) return;
-      var items = group.querySelectorAll("[data-inbox-item]");
-      var all = Array.prototype.every.call(items, function (cb) { return cb.checked; });
-      // '모두 선택'은 일정 전 세션의 '청구할까요?' 확인을 건너뛴다 — 묶어서 고르는 건 의도가 분명하다.
-      Array.prototype.forEach.call(items, function (cb) { cb.checked = !all; });
-      refresh();
-    });
-  });
-  // 모두 펼치기 / 접기
-  Array.prototype.forEach.call(form.querySelectorAll("[data-inbox-expand]"), function (b) {
-    b.addEventListener("click", function () {
-      var open = b.getAttribute("data-inbox-expand") === "1";
-      Array.prototype.forEach.call(form.querySelectorAll("details[data-inbox-group]"), function (d) { d.open = open; });
-    });
+  form.addEventListener("change", function (e) {
+    if (e.target.hasAttribute("data-inbox-all")) {
+      // 전체 고르기는 일정 전 세션의 '청구할까요?' 확인을 건너뛴다 — 묶어서 고르는 건 의도가 분명하다.
+      each(e.target.closest("[data-inbox-group]").querySelectorAll("[data-inbox-item]"), function (b) { b.checked = e.target.checked; });
+    }
+    refresh();
   });
   form.addEventListener("submit", function (e) {
-    if (e.submitter && e.submitter.hasAttribute && e.submitter.hasAttribute("data-waive-btn")) return; // 청구 안 함 토글
-    if (e.submitter && e.submitter.getAttribute && e.submitter.getAttribute("formaction")) return; // 되돌리기 등 다른 동작
+    var to = e.submitter && e.submitter.getAttribute("formaction");
+    if (to && !e.submitter.hasAttribute("data-waive-btn")) return; // 줄의 [청구하기]
     if (!refresh()) { e.preventDefault(); if (window.__toast) window.__toast("청구할 항목을 하나 이상 고르세요."); }
   });
+  window.addEventListener("pageshow", refresh); // 뒤로 가기로 돌아오면 브라우저가 체크 상태를 되살린다
   refresh();
-})();
-
-// 청구처별 초안(개편 6단계): 카드마다 독립 폼 — 전부 체크된 채 시작하고, 덜 골랐을 때만 '3/7건 선택'을 보인다.
-(function () {
-  "use strict";
-  Array.prototype.forEach.call(document.querySelectorAll("[data-draft-form]"), function (form) {
-    var tag = form.querySelector("[data-draft-count]");
-    function refresh() {
-      var all = form.querySelectorAll("[data-inbox-item]"), n = 0;
-      Array.prototype.forEach.call(all, function (cb) { if (cb.checked) n++; });
-      if (tag) tag.textContent = n === all.length ? "" : n + "/" + all.length + "건 선택";
-      return n;
-    }
-    form.addEventListener("change", refresh);
-    form.addEventListener("submit", function (e) {
-      if (e.submitter && e.submitter.getAttribute && e.submitter.getAttribute("formaction")) return; // 청구 안 함·되돌리기
-      if (!refresh()) { e.preventDefault(); if (window.__toast) window.__toast("청구할 항목을 하나 이상 고르세요."); }
-    });
-    refresh(); // 뒤로 가기로 돌아오면 브라우저가 체크 상태를 되살린다
-  });
 })();
 
 // 청구서 작성(개편 3단계): 줄 추가·빼기 + 공급가·할인·VAT·총액 실시간 + 0원(빈 금액) 줄 확인.
@@ -3769,9 +3741,6 @@ document.addEventListener("click", function (e) {
     var taxable = sup - d;
     var tax = !vat || vat.checked ? Math.round(taxable * 0.1) : 0;
     set("[data-compose-supply]", won(sup));
-    var row = form.querySelector("[data-compose-discount-row]");
-    if (row) row.style.display = d > 0 ? "" : "none"; // hidden 속성은 flex 유틸에 밀린다(함정 #26) — 인라인 display로
-    set("[data-compose-discount-amt]", "-" + won(d));
     set("[data-compose-tax]", won(tax));
     set("[data-compose-total]", won(taxable + tax));
   }
@@ -3825,17 +3794,7 @@ document.addEventListener("click", function (e) {
     var k = row.querySelector('input[name="line_kind"]'), id = row.querySelector('input[name="line_id"]');
     if (k && k.value !== "free" && id) sig.push(k.value + id.value);
   });
-  // 초안에서 열었으면 '달+청구처'로 저장한다 — 그 사이 항목이 늘어도 적던 금액이 남게(개편 6단계).
-  var draftKey = form.getAttribute("data-draft-key");
-  var ITEMS_KEY = "invcompose:" + (sig.sort().join(",") || "free");
-  var KEY = draftKey ? "invcompose:draft:" + draftKey : ITEMS_KEY;
-  var removed = {}; // 이 화면에서 뺀 줄 — 복원 때 '뺀 줄'과 '새로 생긴 줄'을 구분한다(초안만)
-  function trackRemoved() {
-    var now = {};
-    Array.prototype.forEach.call(lines(), function (row) { now[lineVal(row, "line_kind") + lineVal(row, "line_id")] = 1; });
-    sig.forEach(function (k) { if (!now[k]) removed[k] = 1; });
-    return Object.keys(removed).sort();
-  }
+  var KEY = "invcompose:" + (sig.sort().join(",") || "free");
   function lineVal(row, name) { var el = row.querySelector('[name="' + name + '"]'); return el ? el.value : ""; }
   function snapshot() {
     var p = null;
@@ -3850,7 +3809,7 @@ document.addEventListener("click", function (e) {
     });
     return {
       p: p, t: titleEl ? titleEl.value : "", da: disc ? disc.value : "", dp: pct ? pct.value : "",
-      vat: vat ? !!vat.checked : true, pe: pemail ? pemail.value : "", pes: pemailSet ? pemailSet.value : "0", l: ls, rm: draftKey ? trackRemoved() : undefined
+      vat: vat ? !!vat.checked : true, pe: pemail ? pemail.value : "", pes: pemailSet ? pemailSet.value : "0", l: ls
     };
   }
   var initial = null;
@@ -3867,15 +3826,6 @@ document.addEventListener("click", function (e) {
 
   var saved = null;
   try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (_e) { saved = null; }
-  if (draftKey) {
-    // 저장본의 항목이 지금 하나도 없으면 이미 다른 길로 청구된 옛 초안이다 — 계약금 같은 자유 줄이 되살아나 두 번 청구되지 않게 버린다.
-    var fresh = function (s) {
-      return s && Array.isArray(s.l) && (s.l.some(function (x) { return x.k !== "free" && sig.indexOf(x.k + x.i) >= 0; }) || (s.rm || []).some(function (k) { return sig.indexOf(k) >= 0; }));
-    };
-    if (saved && !fresh(saved)) { saved = null; try { localStorage.removeItem(KEY); } catch (_e) {} }
-    // 같은 항목을 프로젝트별(또는 초안 기능 이전)에서 쓰다 만 저장본이 있으면 이어 쓴다.
-    if (!saved) { try { saved = JSON.parse(localStorage.getItem(ITEMS_KEY) || "null"); } catch (_e) { saved = null; } }
-  }
   initial = JSON.stringify(snapshot()); // 복원 전 모습 = 서버가 준 기본값
   if (saved && typeof saved === "object" && Array.isArray(saved.l)) {
     if (saved.p && payer && payer.__pkSet) payer.__pkSet(saved.p);
@@ -3892,7 +3842,6 @@ document.addEventListener("click", function (e) {
       if (k === "free") { if (row.parentNode) row.parentNode.removeChild(row); return; }
       var s = byKey[k + id];
       if (!s) {
-        if (draftKey && (saved.rm || []).indexOf(k + id) < 0) return; // 저장한 뒤 새로 생긴 항목 — 빈 금액으로 남긴다
         if (row.parentNode) row.parentNode.removeChild(row);
         return;
       }
@@ -3910,10 +3859,6 @@ document.addEventListener("click", function (e) {
         if (dt) dt.value = s.d; if (d2) d2.value = s.t; if (a2) a2.value = s.a;
         box.appendChild(line);
       });
-      if (box.lastElementChild && !isBlankFree(box.lastElementChild)) { // 입력할 빈 자유 줄 하나는 항상 남긴다
-        var w2 = document.createElement("div"); w2.innerHTML = tpl.innerHTML;
-        if (w2.firstElementChild) box.appendChild(w2.firstElementChild);
-      }
     }
     if (window.__toast) window.__toast("작성 중이던 내용을 불러왔습니다.");
     // 뺀 줄·고친 내용을 되돌릴 길 — 저장본을 버리고 서버가 준 처음 모습으로.
@@ -3924,7 +3869,7 @@ document.addEventListener("click", function (e) {
         if (!window.confirm("적어 둔 내용을 지우고 처음부터 다시 쓸까요?")) return;
         if (saveT) clearTimeout(saveT);
         saveT = null;
-        try { localStorage.removeItem(KEY); localStorage.removeItem(ITEMS_KEY); } catch (_e) {}
+        try { localStorage.removeItem(KEY); } catch (_e) {}
         window.location.reload();
       });
     }
@@ -3942,7 +3887,7 @@ document.addEventListener("click", function (e) {
     // saveT를 비워야 이동 직전 pagehide가 다시 저장하지 않는다.
     if (saveT) clearTimeout(saveT);
     saveT = null;
-    try { localStorage.removeItem(KEY); localStorage.removeItem(ITEMS_KEY); } catch (_e) {}
+    try { localStorage.removeItem(KEY); } catch (_e) {}
   });
 
   // ── 참고 금액(개편 6단계) — 누르면 그 줄 금액칸에. 청구처를 바꾸면 그 청구처의 지난 금액으로 다시 받는다. ──
@@ -3976,7 +3921,7 @@ document.addEventListener("click", function (e) {
           if (!ref) return;
           var b = document.createElement("button");
           b.type = "button";
-          b.className = "text-xs text-muted hover:text-primary";
+          b.className = "text-xs text-muted hover:text-fg";
           b.title = "누르면 금액칸에 넣습니다";
           b.setAttribute("data-last-fill", ref.amount);
           b.textContent = ref.text;

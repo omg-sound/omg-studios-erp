@@ -215,35 +215,36 @@ test("작업을 청구해도 세션 상태는 그대로 — 진행/완료는 날
 });
 
 
-// ── 프로젝트 묶음 기본 접힘(2026-10-13 사용자 요청 '다 펼쳐져 있으니 정신없다') ──
+// ── 청구 대기 화면(개편 10단계) ──
 const { inboxPage } = require("../src/views.billing");
 const { mountDom, fire } = require("./helpers-dom");
-const grp = (id, items) => ({ project: { id, title: `묶음${id}`, artist: "루나" }, items });
-const item = (key, extra = {}) => ({ kind: key[0] === "s" ? "session" : "task", id: Number(key.slice(1)), key, date: "2026-09-01", future: false, waived: false, label: key, time: "", ...extra });
+const item = (key, extra = {}) => ({ kind: key[0] === "s" ? "session" : "task", id: Number(key.slice(1)), key, date: "2026-09-01", future: false, waived: false, what: key, time: "", place: "", engineer: "", ...extra });
+const grp = (id, items, payer = null) => ({ project: { id, title: `묶음${id}`, artist: "루나" }, items, payer: payer && { id: payer, name: `청구처${payer}`, missing: null }, due: items.filter((i) => !i.future && !i.waived).map((i) => i.key) });
 
-test("대기함 묶음: 기본 접힘 · 접힌 줄에 건수·오래된 날짜·일정 전 수(금액 없음)", () => {
-  const html = inboxPage({ groups: [grp(1, [item("s1"), item("t2", { date: null }), item("s3", { date: "2099-01-01", future: true })]), grp(2, [item("s4")])], count: 4 });
-  assert.doesNotMatch(html, /data-inbox-group open/, "여러 묶음이면 전부 접힘");
-  assert.match(html, /3건 · 9월 1일부터 · <span class="text-warning">일정 전 1/, "건수·가장 오래된 날짜");
-  assert.doesNotMatch(html, /₩|금액 미정/, "대기함엔 금액이 없다 — 작성 화면에서 정한다");
-  assert.match(html, /일정 전 1/);
-  assert.match(html, /data-inbox-expand="1"/, "모두 펼치기");
+test("청구 대기: 프로젝트 단추 = 지금 청구할 것 전부 + 예상 청구처, 금액 없음, 일정 전뿐인 프로젝트는 아래에 접힘", () => {
+  const html = inboxPage({ groups: [grp(1, [item("s1"), item("t2"), item("s3", { future: true })], 9), grp(2, [item("s4", { future: true })])], count: 2 });
+  assert.match(html, /href="\/invoices\/new\?items=s1&amp;items=t2&amp;payer=9&amp;return=%2Finvoices%2Finbox"/);
+  assert.match(html, /청구처9/);
+  assert.doesNotMatch(html, /₩/, "금액은 작성 화면에서 정한다");
+  assert.match(html, /예정 1개 프로젝트[\s\S]*묶음2/);
+  assert.match(html, /value="s3"[^>]*data-confirm-pending/, "날짜가 안 된 세션은 한 번 묻는다");
 });
 
-test("대기함 묶음: 한 프로젝트로 걸러 왔거나 묶음이 하나면 펼친 채", () => {
-  assert.match(inboxPage({ groups: [grp(1, [item("s1")])], count: 1 }), /data-inbox-group open/, "묶음 하나");
-  assert.match(inboxPage({ groups: [grp(1, [item("s1")]), grp(2, [item("s2")])], count: 2, filters: { projectId: 1 } }), /data-inbox-group open/, "프로젝트 필터");
-});
-
-test("대기함 묶음(jsdom): 접힌 채 [모두 선택] → 'N건 선택됨'·하단 합계, 접힘은 그대로 · 모두 펼치기", () => {
-  const html = inboxPage({ groups: [grp(1, [item("s1"), item("t2")]), grp(2, [item("s4")])], count: 3 });
-  const { win, doc } = mountDom(html);
-  const g1 = doc.querySelectorAll("details[data-inbox-group]")[0];
-  fire(win, g1.querySelector("[data-inbox-select-all]"), "click");
-  assert.equal(g1.open, false, "고르기만 — 펼치지 않는다");
-  assert.equal(g1.querySelector("[data-inbox-group-count]").textContent, "2건 선택됨");
-  assert.equal(g1.querySelector("[data-inbox-select-all]").textContent, "선택 해제");
-  assert.equal(doc.querySelector("[data-inbox-count]").textContent, "선택 2건");
-  fire(win, doc.querySelector('[data-inbox-expand="1"]'), "click");
-  assert.ok(Array.from(doc.querySelectorAll("details[data-inbox-group]")).every((d) => d.open), "모두 펼치기");
+test("청구 대기(jsdom): 고르면 아래 줄로만 만들고, 청구처는 고른 프로젝트가 모두 같을 때만 채운다", () => {
+  const { win, doc } = mountDom(inboxPage({ groups: [grp(1, [item("s1"), item("t2")], 9), grp(2, [item("s4")], 9), grp(3, [item("s5")])], count: 4 }));
+  const payer = doc.querySelector("[data-inbox-payer]"), bar = doc.querySelector("[data-inbox-bar]"), alls = doc.querySelectorAll("[data-inbox-all]");
+  const toggle = (el, on) => { el.checked = on; fire(win, el, "change"); };
+  assert.equal(bar.style.display, "none");
+  toggle(alls[0], true);
+  assert.match(bar.textContent, /2건 선택/);
+  assert.equal(payer.value, "9");
+  assert.equal(doc.querySelector("[data-inbox-bill]").style.visibility, "hidden");
+  toggle(doc.querySelector('[value="s4"]'), true);
+  assert.equal(payer.value, "9", "두 프로젝트의 예상 청구처가 같다");
+  toggle(doc.querySelector('[value="s5"]'), true);
+  assert.equal(payer.value, "", "모르는 프로젝트가 섞이면 비운다");
+  toggle(doc.querySelector('[value="s5"]'), false);
+  toggle(doc.querySelector('[value="s1"]'), false);
+  assert.ok(alls[0].indeterminate);
+  assert.deepEqual(new win.FormData(doc.querySelector("[data-inbox-form]")).getAll("items"), ["t2", "s4"]);
 });

@@ -11,17 +11,17 @@ const { formatYmdShort } = require("./lib/date"); // todayYmd·ddayLabel 미사�
  * 청구처(클라이언트) 정보 카드 — 대표자·사업자등록번호(첨부 사업자등록증 링크)·주소·담당자 연락처.
  * 청구 상세에서 청구처 정보를 바로 확인. hasBizFile=true면 사업자번호를 클릭해 등록증 열람.
  */
-function payerInfoCard(client, contacts = [], hasBizFile = false, { compact = false, footer = "", returnTo = "" } = {}) {
+function payerInfoCard(client, contacts = [], hasBizFile = false, { footer = "", returnTo = "" } = {}) {
   if (!client || !client.id) return "";
   const clientHref = `/clients/${client.id}${returnTo ? `?return=${encodeURIComponent(returnTo)}` : ""}`; // return=보던 청구·프로젝트로 복귀(2026-07-08)
   const cell = (label, value) =>
-    `<div class="flex items-start justify-between gap-3 py-0.5"><span class="text-xs text-muted">${esc(label)}</span><span class="text-right text-sm font-medium">${value}</span></div>`;
+    `<div class="flex items-start justify-between gap-3 border-b border-border py-2"><span class="shrink-0 text-sm text-muted">${esc(label)}</span><span class="text-right text-sm font-medium">${value}</span></div>`;
   // 행 순서 = 홈택스 세금계산서 '공급받는자' 입력 순서(2026-07-08 사용자 요청 — 대표가 발행 시 그대로 옮겨 적게, 배치만 동일):
   // 등록번호 → 상호·성명(대표자) → 사업장 주소 → 업태·종목(2026-08-04 추가) → 이메일(세금계산서 발행) → 이메일(담당자). 개인은 등록번호 자리에 현금영수증 번호.
   const rows = [];
   if (client.biz_no) {
     // 번호 클릭 = 클립보드 복사. 등록증 보기 링크는 번호 앞(2026-07-08 사용자 요청).
-    const viewLink = hasBizFile ? `<a href="/clients/${client.id}/files/biz_license/view" target="_blank" rel="noopener" data-popup-view class="mr-2 whitespace-nowrap text-xs text-primary hover:underline">등록증 보기 ↗</a>` : "";
+    const viewLink = hasBizFile ? `<a href="/clients/${client.id}/files/biz_license/view" target="_blank" rel="noopener" data-popup-view class="mr-2 whitespace-nowrap text-xs text-muted hover:text-fg">등록증 보기</a>` : "";
     rows.push(cell("사업자등록번호", `${viewLink}${copyable(client.biz_no, { cls: "font-medium" })}`));
   }
   if (client.cash_receipt_no) {
@@ -48,10 +48,11 @@ function payerInfoCard(client, contacts = [], hasBizFile = false, { compact = fa
     rows.push(cell("담당자", parts.join(" · "))); // 이름·전화 확인용(홈택스 밖 부가 정보라 맨 아래)
   }
   // ('분류' 행은 2026-07-08 사용자 요청으로 삭제 — 세금계산서 기입에 안 쓰는 부가 메타)
-  const head = `<div class="mb-1 flex items-center justify-between gap-3"><h3 class="text-sm font-semibold">청구처 정보</h3><a href="${clientHref}" class="text-xs text-muted hover:text-fg hover:underline">청구처 ↗</a></div>`;
-  const inner = `${head}${rows.join("")}${footer}`; // footer=우하단 부가 블록(스냅샷 변경 경고+새로고침 — 청구 상세만 전달)
-  if (compact) return `<div class="rounded-lg border border-border bg-bg p-3 text-sm">${inner}</div>`;
-  return `<div class="card mt-3"><div class="text-sm">${inner}</div></div>`;
+  // footer = 스냅샷 변경 경고 + 새로고침
+  return `<section>
+      <div class="mb-1 flex items-baseline justify-between gap-3"><h2 class="text-sm font-semibold">청구처</h2><a href="${clientHref}" class="text-sm text-muted hover:text-fg">열기</a></div>
+      <div class="border-t border-border">${rows.join("")}</div>${footer}
+    </section>`;
 }
 
 /** 계산서·입금 축 표시 라벨(부분납 파생 반영). */

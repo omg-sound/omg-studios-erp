@@ -2,25 +2,26 @@
 paths:
   - "src/routes/{invoices,revenue}.routes.js"
   - "src/views.{billing,invoices,revenue}.js"
-  - "src/data/{invoices,billing-drafts,revenue}.js"
+  - "src/data/{invoices,payer-history,revenue}.js"
   - "src/{invoice-pdf,mailer,notify}.js"
   - "src/lib/{csv,tax}.js"
 ---
 
 # 청구 · 매출 · 문서
 
-설계: `docs/redesign/03-billing-inbox.md`·`06-billing-drafts.md`. 화면 상세: `SCREENS.md`.
+설계: `docs/redesign/10-one-sheet.md` §6(화면)·`03-billing-inbox.md`·`06-billing-drafts.md`(청구처 추정의 근거). 화면 상세: `SCREENS.md`.
 
 ## 만들기
-- 🔒 청구서 **작성 화면은 하나**(`/invoices/new?items=s12&items=t34` → `POST /invoices`, `createInvoice`). 여는 곳은 청구 대기함과 프로젝트 화면이고, 프로젝트에서 열면 `return`으로 취소·발행 뒤 그 프로젝트로 돌아간다. `createInvoiceFromTasks`는 테스트용 어댑터.
+- 🔒 청구서 **작성 화면은 하나**(`/invoices/new?items=s12&items=t34` → `POST /invoices`, `createInvoice`). 여는 곳은 청구 대기와 프로젝트 화면이고, `return`으로 연 곳에 돌아간다. `createInvoiceFromTasks`는 테스트용 어댑터.
 - 🔒 청구 가능 세션 조건은 `BILLABLE_SESSION_SQL` 하나. 대기함·작성·발행이 함께 쓴다. 믹싱·마스터링은 세션이 아니라 작업으로 청구하고, 작업 없는 후반 세션은 대기함 위에 알린다.
 - 🔒 금액 칸은 비워 둔다. 참고 금액(`lastAmounts`)은 옆에만 보이고 **누를 때만** 채운다. 단가표·자동 산정을 되살리지 않는다. 0원은 확인 후 허용.
 - 발행하면 세션 `billing_amount`에 청구 금액이 기록된다. 청구 전의 옛 `billing_amount`·`total_price`는 읽지 않는다.
 - 아직 안 된 날짜의 세션을 고르면 한 번 묻는다. 발행은 세션·작업의 상태를 바꾸지 않는다(`is_invoiced`와 확정액만).
-- '청구 안 함'(`waived`)은 대기함·미청구 집계에서 빠지고 언제든 되돌린다. 이미 청구된 것은 못 한다.
-- 초안(`billing-drafts.js`)은 저장하지 않고 열 때마다 계산한다. 🔒 청구처 추정은 **과거 청구 기록으로만**(`guessPayers`), 소속·아티스트는 제작/운영이 비어 있을 때만. 갈리면 '미정'.
-- 🔒 청구처를 미리 채우는 곳은 초안 카드에서 연 화면(`?payer=`)뿐. 비어 있으면 서버가 `PAYER_REQUIRED`로 막는다.
-- 작성 화면 자동 저장은 이 브라우저에만. 초안에서 열면 `달+청구처`, 아니면 항목 조합이 열쇠다. 발행하면 지운다. 발행일은 저장하지 않고 항상 오늘로 연다.
+- '청구 안 함'(`waived`)은 대기함·미청구 집계에서 빠지고 언제든 되돌린다. 이미 청구된 것은 못 한다. 한꺼번에 바꾸는 `/invoices/waive`는 켜기만 한다(두 번 보내도 되돌아가지 않게).
+- 청구 대기는 프로젝트별 목록 하나(`listBillingInbox`, `payer-history.js`). 저장하지 않고 열 때마다 계산한다. 🔒 건수 = 지금 청구할 것(일정 전·청구 안 함 제외)이며 '오늘'과 같은 함수를 쓴다.
+- 🔒 예상 청구처는 **과거 청구 기록으로만** 추정한다(`guessPayers`), 소속·아티스트는 제작/운영이 비어 있을 때만. 갈리면 비운다.
+- 🔒 청구처를 미리 채우는 곳은 청구 대기에서 연 화면(`?payer=`)뿐 — 프로젝트 옆에 보이는 그 청구처다. 여러 프로젝트를 고르면 모두 같을 때만 채운다. 비어 있으면 서버가 `PAYER_REQUIRED`로 막는다.
+- 작성 화면 자동 저장은 이 브라우저에만, 항목 조합이 열쇠다. 발행하면 지운다. 발행일은 저장하지 않고 항상 오늘로 연다.
 
 ## 청구서
 - 발행 = 확정. `status`는 늘 '발행'이고 진행은 `tax_status`(미발행 → 계산서 발행 → 입금완료)로 본다. 마감일·연체는 없다.

@@ -89,7 +89,7 @@ test("청구서 만들기: 안 고르면 지난 미청구 전부(예정 제외),
   assert.equal(new win.FormData(form).get("items"), `s${past.id}`, "떨어져 있는 체크박스도 폼에 실린다");
   const compose = await page(`/invoices/new?items=s${past.id}&return=${encodeURIComponent(`/projects/${pid}`)}`);
   assert.match(compose, new RegExp(`name="return" value="/projects/${pid}"`));
-  assert.match(compose, new RegExp(`href="/projects/${pid}" class="btn-ghost">취소`));
+  assert.match(compose, new RegExp(`href="/projects/${pid}"[^>]*>`));
   assert.doesNotMatch(await page(`/invoices/new?items=s${past.id}&return=${encodeURIComponent("//evil.test")}`), /evil/);
 });
 

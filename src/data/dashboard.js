@@ -8,7 +8,7 @@
 const { db } = require("../db");
 const { canBill, canInvoice } = require("../auth");
 const { listInvoices, listBillableItems, invoiceTaxTab, balanceOf } = require("./invoices");
-const { listBillingDrafts } = require("./billing-drafts");
+const { listBillingInbox } = require("./payer-history");
 const { listProjectManagers, getManagerByUserId } = require("./parties");
 const { workerPayoutSummary } = require("./worker-summary");
 const { upcomingSessions } = require("./sessions");
@@ -38,11 +38,10 @@ function weekSessions(user) {
 function todoList(user) {
   const out = [];
   if (canBill(user)) {
-    const month = todayYmd().slice(0, 7); // 이번 달까지 = 지금 청구할 수 있는 것 전부(기본 달은 월초에 지난달이라 달을 명시한다)
-    const href = `/invoices/inbox?view=payer&month=${month}`;
-    const r = listBillingDrafts(user, { month });
-    const projects = [...r.drafts.flatMap((x) => x.groups), ...r.undecided]
-      .map((g) => ({ title: g.project.title, count: g.items.length, date: g.items.map((i) => i.sortDate).filter(Boolean).sort()[0] || "", href: `/projects/${g.project.id}?tab=invoice` }))
+    const href = "/invoices/inbox";
+    const r = listBillingInbox(user);
+    const projects = r.groups.filter((g) => g.due.length)
+      .map((g) => ({ title: g.project.title, count: g.due.length, date: g.items.filter((i) => !i.future).map((i) => i.sortDate).filter(Boolean).sort()[0] || "", href: `/projects/${g.project.id}?tab=invoice` }))
       .sort((a, b) => a.date.localeCompare(b.date));
     out.push({ key: "bill", count: r.count, href, items: projects });
     out.push({ key: "postprod", count: r.postprod.length, href, items: r.postprod.map((p) => ({ title: p.title, href: `/projects/${p.id}?tab=tracks` })) });

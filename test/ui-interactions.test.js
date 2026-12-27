@@ -1316,7 +1316,7 @@ test("payerCombo: 개인이 사업자등록번호만 있어도 경고 없음 + �
   input.value = "개인사업자"; fire(win, input, "input");
   fire(win, doc.querySelector("[data-pk-pop]").querySelector("button[data-idx]"), "click");
   assert.ok(doc.querySelector("[data-payer-fix]").classList.contains("hidden"), "경고 박스 미노출 = 제출 차단 없음");
-  assert.equal(doc.querySelector("[data-inv-doc]").textContent, "(계산서 발행)", "개인 사업자는 계산서");
+  assert.equal(doc.querySelector("[data-inv-doc]").textContent, "계산서", "개인 사업자는 계산서");
 });
 
 // [5] data-confirm: 이미 막힌 제출엔 확인창을 띄우지 않는다(2026-07-15 검증 워크플로 잠복 엣지).
@@ -2090,7 +2090,7 @@ test("청구서 작성 자동 저장: 입력 저장 → 재진입 복원(발행�
   const rows = b.doc.querySelectorAll("[data-compose-line]");
   assert.equal(rows[0].querySelector('input[name="line_amount"]').value, "450,000", "대기함 줄 금액 복원");
   assert.equal(rows[1].querySelector('input[name="line_desc"]').value, "계약금", "자유 줄 복원");
-  assert.equal(rows[rows.length - 1].querySelector('input[name="line_desc"]').value, "", "끝에 빈 자유 줄 유지");
+  assert.equal(rows.length, 2, "빈 줄은 만들지 않는다");
 
   // 처음 모습으로 되돌리면 저장본 삭제
   const c = mountDom(composeHtml());

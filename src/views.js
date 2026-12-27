@@ -757,14 +757,13 @@ function personComboCompanyScript(id, companyOptions) {
 /**
  * 청구처(payer) 검색 콤보 — 클라이언트(업체/아티스트) + 담당자(연락처)를 함께 검색, 선택 시 닫힘.
  * 다른 콤보와 동일 UX(커스텀 팝업). 단 '새로 등록'은 없음(청구처는 기존에서 고름). 선택 시 client_id 또는
- * payer_contact_id 하나만 세팅(다른 쪽 클리어). 비워 두면 서버 자동 매칭. CSP-safe(app.js [data-picker-combo]).
+ * payer_contact_id 하나만 세팅(다른 쪽 클리어). 비어 있으면 서버가 PAYER_REQUIRED로 막는다. CSP-safe(app.js [data-picker-combo]).
  * @param {object} o
  * @param {number|null} [o.selectedId] 현재 청구처 party id(클라이언트)
  * @param {Array} [o.clientOptions] [{id,name,kind}]
  * @param {Array} [o.contactOptions] [{id,name,current_client,phone}]
- * @param {string} [o.hint] explain 안내문(생략 시 기본)
  */
-function payerCombo({ selectedId = null, clientOptions = [], contactOptions = [], hint = "", taxInfoIds = [], cashReceiptIds = [] } = {}) {
+function payerCombo({ selectedId = null, clientOptions = [], contactOptions = [], taxInfoIds = [], cashReceiptIds = [] } = {}) {
   const sel = selectedId ? clientOptions.find((c) => Number(c.id) === Number(selectedId)) : null;
   // 청구처 유형(co=회사 여부)·발행 정보 누락 경고(warn) — 회사=세금계산서 정보(사업자등록번호), 개인=현금영수증 **또는** 사업자등록번호. app.js가 라벨·경고·차단 처리.
   // 🔒 판정은 서버 `payerDocMissing`과 같아야 한다 — app.js가 warn이 있으면 제출을 막으므로, 여기서만 좁게 보면
@@ -797,7 +796,7 @@ function payerCombo({ selectedId = null, clientOptions = [], contactOptions = []
   ];
   const json = JSON.stringify(items).replace(/</g, "\\u003c");
   // 미리 선택된 입력칸 값도 드롭다운 항목과 동일 형식(우리 용어 + 소속)으로 — raw kind('person') 노출 방지.
-  // 업체·아티스트가 아닌 사람(담당자)이 청구처인 경우도 미리 선택한다(개편 6단계 — 초안의 청구처·오류로 되돌아온 화면).
+  // 업체·아티스트가 아닌 사람(담당자)이 청구처인 경우도 미리 선택한다(청구 대기에서 채워 연 청구처·오류로 되돌아온 화면).
   const selItem = selectedId ? items.find((it) => Number(it.cid || it.pid) === Number(selectedId)) : null;
   const selLabel = selItem ? (selItem.sub ? `${selItem.label} · ${selItem.sub}` : selItem.label) : "";
   return `
@@ -811,7 +810,6 @@ function payerCombo({ selectedId = null, clientOptions = [], contactOptions = []
         <div class="absolute left-0 right-0 z-30 mt-1 hidden max-h-64 overflow-auto rounded-lg border border-border bg-surface py-1 shadow-lg" data-pk-pop role="listbox"></div>
       </div>
       <script type="application/json" data-pk-options>${json}</script>
-      ${explain(hint || `청구처 이름 일부만 입력해도 좁혀집니다. 담당자를 고르면 개인 청구처로 등록됩니다. 비워 두면 자동 연결.`)}
     </div>`;
 }
 

@@ -74,7 +74,7 @@ test("🔒 건수 = 도착 화면의 건수", async () => {
   const bill = row("bill"), inbox = await get(bill.href);
   assert.equal(Number(inbox.match(/청구 대기 (\d+)/)[1]), bill.count);
   assert.equal(bill.items[0].title, "오래된 프로젝트", "오래된 것부터");
-  assert.match(inbox, new RegExp(`후반작업 세션 ${row("postprod").count}건`));
+  assert.match(inbox, new RegExp(`data-postprod="${row("postprod").count}"`));
 
   const list = await get(row("tax").href);
   assert.equal(Number(list.match(/발행 필요 (\d+)/)[1]), row("tax").count);

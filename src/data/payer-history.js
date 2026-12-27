@@ -1,35 +1,14 @@
 "use strict";
 
 /**
- * 청구처별 청구 초안(개편 6단계, 2026-12-27 — docs/redesign/06-billing-drafts.md).
- * 초안은 **저장하지 않는다** — 열 때마다 청구 대기함(listBillableItems)에서 계산하므로 항목이 늘거나 청구되면 바로 반영된다.
- * 발행 규칙은 여기 없다(createInvoice가 유일). 이 모듈은 '무엇을 누구에게 묶어 보여 줄까'와 참고 금액만 안다.
+ * 과거 청구 기록으로 알 수 있는 것 — 프로젝트의 예상 청구처와 참고 금액(docs/redesign/06-billing-drafts.md).
+ * 청구 대기 목록(listBillingInbox)은 저장하지 않고 열 때마다 계산한다. 발행 규칙은 여기 없다(createInvoice가 유일).
  */
 
 const { db } = require("../db");
 const { todayYmd, formatYmdShort, minutesBetween, durationKo, daysSpan } = require("../lib/date");
 const { getParty } = require("./parties");
 const { listBillableItems, payerDocMissing, payerDisplayName } = require("./invoices");
-
-const pad2 = (n) => String(n).padStart(2, "0");
-
-/** 'YYYY-MM' 유효하면 그대로, 아니면 "". */
-function cleanMonth(v) {
-  const m = /^(\d{4})-(\d{2})$/.exec(String(v || ""));
-  return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? m[0] : "";
-}
-function shiftMonth(ym, n) {
-  const t = Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1 + n;
-  return `${Math.floor(t / 12)}-${pad2((t % 12) + 1)}`;
-}
-function monthEnd(ym) {
-  return `${ym}-${pad2(new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate())}`;
-}
-/** 기본으로 여는 달 — 1~15일이면 지난달(월초에 지난달 것을 청구한다), 16일부터 이번 달. */
-function defaultDraftMonth(today = todayYmd()) {
-  const ym = today.slice(0, 7);
-  return Number(today.slice(8, 10)) <= 15 ? shiftMonth(ym, -1) : ym;
-}
 
 /**
  * 프로젝트별 청구처 추정 — **과거에 실제로 청구한 기록만** 근거로 쓴다('제작/운영 = 결제자' 가정은 2026-07-15 폐기).
@@ -73,33 +52,22 @@ function guessPayers(projects, today = todayYmd()) {
 }
 
 /**
- * 청구처별 초안 — 그 달 말일까지의 미청구 전부(이전 달에 빠뜨린 것 포함, 오늘 이후 세션 제외).
- * @param {object} f month='YYYY-MM'(없으면 기본 달), q=프로젝트 검색, showWaived
- * @returns {{month, drafts:Array<{payer:{id,name,missing}, groups, keys, count, early}>, undecided:Array<{project, items, keys, count, early}>, count, laterCount, postprod}}
+ * 청구 대기 목록 — 프로젝트마다 예상 청구처(payer, 모르면 null)와 지금 청구할 것의 키(due)를 붙인다.
+ * 🔒 count = 지금 청구할 것(날짜가 안 된 세션·청구 안 함 제외) — 탭·'오늘'의 숫자와 같다.
+ * @param {object} f q=검색, projectId=한 프로젝트만, showWaived
  */
-function listBillingDrafts(user, f = {}) {
-  const month = cleanMonth(f.month) || defaultDraftMonth();
-  const start = `${month}-01`;
-  const base = { q: f.q, showWaived: f.showWaived };
-  const r = listBillableItems(user, { ...base, to: monthEnd(month), pastOnly: true });
+function listBillingInbox(user, f = {}) {
+  const r = listBillableItems(user, { q: f.q, projectId: f.projectId, showWaived: f.showWaived });
   const guess = guessPayers(r.groups.map((g) => g.project));
-  const stat = (items) => {
-    const live = items.filter((i) => !i.waived);
-    return { keys: live.map((i) => i.key), count: live.length, early: live.filter((i) => i.sortDate && i.sortDate < start).length };
-  };
-  const byPayer = new Map(); // 삽입 순서 = 가장 오래된 미청구가 있는 청구처부터(listBillableItems의 프로젝트 순서)
-  const undecided = [];
-  for (const g of r.groups) {
-    const payer = guess.has(g.project.id) ? getParty(guess.get(g.project.id)) : null;
-    if (!payer) { undecided.push({ ...g, ...stat(g.items) }); continue; }
-    if (!byPayer.has(payer.id)) byPayer.set(payer.id, { payer: { id: payer.id, name: payerDisplayName(payer), missing: payerDocMissing(payer) }, groups: [] });
-    byPayer.get(payer.id).groups.push(g);
-  }
-  const drafts = [...byPayer.values()].map((d) => ({ ...d, ...stat(d.groups.flatMap((g) => g.items)) }));
-  const count = [...drafts, ...undecided].reduce((n, d) => n + d.count, 0);
-  // 이 화면에 안 올라온 나머지(다음 달 것·오늘 이후 세션) — 사라진 게 아니라고 알려 주기 위한 수.
-  const total = listBillableItems(user, { q: f.q }).count;
-  return { month, drafts, undecided, count, laterCount: Math.max(0, total - count), postprod: r.postprod };
+  const groups = r.groups.map((g) => {
+    const p = guess.has(g.project.id) ? getParty(guess.get(g.project.id)) : null;
+    return {
+      ...g,
+      payer: p ? { id: p.id, name: payerDisplayName(p), missing: payerDocMissing(p) } : null,
+      due: g.items.filter((i) => !i.waived && !i.future).map((i) => i.key),
+    };
+  });
+  return { groups, count: groups.reduce((n, g) => n + g.due.length, 0), postprod: r.postprod };
 }
 
 /**
@@ -151,4 +119,4 @@ function lastAmounts(payerId, lines) {
   return out;
 }
 
-module.exports = { listBillingDrafts, guessPayers, lastAmounts, defaultDraftMonth, cleanMonth, shiftMonth };
+module.exports = { listBillingInbox, guessPayers, lastAmounts };

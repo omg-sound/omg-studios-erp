@@ -382,7 +382,7 @@ router.post("/tasks/:taskId/delete", requireEditor, (req, res) => {
 
 // 옛 프로젝트 청구 생성·미리보기(개편 3단계에서 청구 대기함으로 일원화). 옛 탭·북마크가 남아 있어도 대기함으로 보낸다.
 router.post("/:id/invoices/from-tasks", requireBilling, (req, res) => {
-  res.redirect(303, `/invoices/inbox?project=${Number(req.params.id)}&notice=${encodeURIComponent("청구서는 이제 청구 대기함에서 만듭니다.")}`);
+  res.redirect(303, `/invoices/inbox?project=${Number(req.params.id)}&notice=${encodeURIComponent("청구서는 이제 청구 대기에서 만듭니다.")}`);
 });
 router.get("/:id/invoices/preview/:type/:name", requireBilling, (req, res) => {
   res.redirect(303, `/invoices/inbox?project=${Number(req.params.id)}`);

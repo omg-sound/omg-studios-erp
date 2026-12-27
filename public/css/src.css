@@ -157,6 +157,14 @@ html[data-apple] {
   .copyable:hover::after {
     opacity: 1;
   }
+  /* 오른쪽 끝을 맞춰야 하는 표: 복사 아이콘이 자리를 차지하지 않게 바깥에 띄운다. */
+  .copy-end .copyable {
+    @apply relative;
+  }
+  .copy-end .copyable::after {
+    @apply absolute top-1/2 ml-0;
+    right: -0.9rem;
+  }
   .btn {
     @apply inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50;
     border-radius: var(--radius-btn); /* Original=0.5rem(rounded-lg). 팔레트가 교체(Material=pill 등). */
@@ -263,7 +271,7 @@ html[data-apple] {
     background-color: rgb(var(--color-fg) / 0.05);
   }
   .sheet-date {
-    @apply shrink-0 text-muted sm:w-[4.75rem];
+    @apply shrink-0 text-muted max-sm:empty:hidden sm:w-[4.75rem];
   }
   .sheet-main {
     @apply order-last w-full min-w-0 break-keep sm:order-none sm:w-auto sm:flex-1;
@@ -283,6 +291,16 @@ html[data-apple] {
   .sheet-bill {
     @apply sticky bottom-0 z-10 mt-2 bg-bg py-3;
   }
+  /* 청구서 작성(views.billing.js) — 내용 · 금액 · 빼기 */
+  .compose-line {
+    @apply grid grid-cols-[minmax(0,1fr)_1.5rem] items-center gap-x-2 gap-y-1 border-b border-border py-2 sm:grid-cols-[minmax(0,1fr)_8rem_1.5rem];
+  }
+  .compose-payer [data-pk-input] {
+    @apply text-base font-medium;
+  }
+  .compose-unit {
+    @apply pointer-events-none absolute inset-y-0 right-2 flex items-center text-xs text-muted;
+  }
   .side-row {
     @apply flex justify-between gap-4 border-b border-border py-2.5 text-sm text-muted;
   }
@@ -292,6 +310,9 @@ html[data-apple] {
   .side-row dd {
     @apply min-w-0 whitespace-pre-line text-right text-fg;
     overflow-wrap: anywhere;
+  }
+  .composer .side-row dd {
+    @apply whitespace-normal;
   }
   /* 둘 중 하나 고르기(세션/작업) */
   .seg {
