@@ -235,6 +235,7 @@ router.get("/:id", requireAuth, (req, res) => {
 router.post("/:id/delete", requireEditor, (req, res) => {
   const p = getProjectForUser(req.user, Number(req.params.id));
   if (!p) return res.status(404).send(errorPage({ code: 404, title: "프로젝트를 찾을 수 없습니다", message: "삭제되었거나 주소가 잘못되었습니다.", user: req.user }));
+  const sessionCount = db().prepare("SELECT COUNT(*) AS n FROM sessions WHERE project_id = ?").get(p.id).n; // CASCADE로 함께 사라진다
   try {
     deleteProject(p.id);
   } catch (e) {
@@ -244,7 +245,7 @@ router.post("/:id/delete", requireEditor, (req, res) => {
     if (e.message === "PAYOUT_LOCKED") return res.status(409).send(payoutLockedPage(req.user, "이 프로젝트를"));
     throw e;
   }
-  logAudit(req.user, "project.delete", `#${req.params.id}`);
+  logAudit(req.user, "project.delete", `#${p.id} ${p.title || ""}${sessionCount ? ` · 세션 ${sessionCount}건 포함` : ""}`);
   res.redirect("/projects?flash=deleted");
 });
 

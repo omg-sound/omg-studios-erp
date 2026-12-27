@@ -35,6 +35,8 @@ const AUDIT_LABELS = {
   "auth.login": "구글 로그인",
   "auth.access": "접속",
   "auth.deny": "로그인 거부",
+  "session.delete": "세션 삭제",
+  "project.delete": "프로젝트 삭제",
 };
 
 // 환경설정 그룹 카드 안의 섹션 블록(2026-07-09 사용자 요청 '스튜디오 운영·구글 연동이 자리를 너무 차지' —

@@ -34,6 +34,7 @@ const { sessionProjectCard, monthCalendar, sessionCardModal } = require("../view
 const { safePath } = require("../lib/nav");
 const { todayYmd } = require("../lib/date");
 const { asyncHandler } = require("../lib/async");
+const { logAudit } = require("../lib/audit");
 const { placeLabel } = require("../lib/place-label"); // Places Details → 캘린더 제목용 짧은 장소 라벨
 const calendar = require("../calendar");
 const calendarCheck = require("../calendar-check"); // 구글과 다른 일정(개편 7단계)
@@ -514,6 +515,13 @@ router.post("/sessions/:id/calendar-cancel", requireEditor, checkAction(async (r
 }));
 
 // ── 세션 삭제 ──
+/** 변경 이력용 요약 — 지운 뒤엔 번호로 찾을 수 없어 날짜·시간·종류·프로젝트를 적는다(메모 제외). */
+function deletedSessionLabel(s, title) {
+  const days = s.end_date && s.end_date !== s.session_date ? `${s.session_date}~${s.end_date}` : s.session_date;
+  const time = s.all_day ? "종일" : [s.start_time, s.end_time].filter(Boolean).join("–");
+  return `#${s.id} ${[days, time, s.session_type].filter(Boolean).join(" ")} · ${title || ""}`;
+}
+
 router.post("/sessions/:id/delete", requireEditor, asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
   const existing = getSessionForUser(req.user, id); // 일정 삭제용 gcal_event_id 확보
@@ -527,6 +535,8 @@ router.post("/sessions/:id/delete", requireEditor, asyncHandler(async (req, res)
     return sessionInputError(e, res, req.user);
   }
   if (!r) return res.status(404).send("세션을 찾을 수 없습니다.");
+  const project = getProjectForUser(req.user, r.project_id);
+  logAudit(req.user, "session.delete", deletedSessionLabel(existing, project && project.title));
   if (existing && existing.gcal_event_id) await calendar.deleteEvent(existing.gcal_event_id, existing.gcal_calendar_id);
   res.redirect(`/projects/${r.project_id}?tab=sessions&flash=deleted`);
 }));
