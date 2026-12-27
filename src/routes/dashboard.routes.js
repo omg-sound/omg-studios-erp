@@ -4,6 +4,8 @@ const express = require("express");
 const { requireAuth, canBill, canEdit } = require("../auth");
 const { dashboardStats, upcomingSessions, listProjects, myTodo, invoiceTodo } = require("../data");
 const { layout, pageHeader, esc, formatKRW, emptyState, ddayPill, newMenu } = require("../views");
+const { calendarCheckBanner } = require("../views.calendar-check");
+const calendarCheck = require("../calendar-check");
 const { todayYmd, formatYmdShort } = require("../lib/date");
 
 const router = express.Router();
@@ -159,6 +161,7 @@ router.get("/", requireAuth, (req, res) => {
       desc: s.canInvoice ? "스튜디오 전체 현황" : "스튜디오 현황",
       action: canEdit(user) ? newMenu({ ret: "/" }) : "", // 세션/작업 고르기 메뉴(프로젝트는 이름을 쓰면 자동 생성)
     })}
+    ${canEdit(user) ? calendarCheckBanner(calendarCheck.pending().length) : ""}
     ${cards}
     ${myTodoCard}
     <div class="card mt-4">

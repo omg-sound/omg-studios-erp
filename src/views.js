@@ -351,9 +351,12 @@ const FLASH_MESSAGES = {
   saved_cal_off: "저장됨 · 구글 캘린더 자동 연동 안 됨 (환경설정 › 일반 › 스튜디오 캘린더 확인)",
   // API 오류(설정은 정상인데 구글이 거부·응답 실패). 설정 안내를 띄우면 엉뚱한 곳을 보게 되므로 문구를 나눈다.
   added_cal_err: "추가됨 · 구글 캘린더에 반영되지 않았습니다 (다시 저장하거나 환경설정 › 구글 연동에서 재동기화)",
+  // 구글에서 따로 바꾼 일정(개편 7단계) — 말없이 덮어쓰지 않는다
+  saved_cal_gone: "저장됨 · 구글 캘린더에서 지워진 일정입니다 (일정 › 캘린더 확인에서 처리)",
+  saved_cal_kept: "저장됨 · 구글 캘린더에서 바꾼 시간은 그대로 뒀습니다 (일정 › 캘린더 확인에서 처리)",
   saved_cal_err: "저장됨 · 구글 캘린더에 반영되지 않았습니다 (다시 저장하거나 환경설정 › 구글 연동에서 재동기화)",
 };
-const FLASH_WARN = new Set(["last_chief", "drive_partial", "drive_unlinked", "added_cal_off", "saved_cal_off", "added_cal_err", "saved_cal_err"]);
+const FLASH_WARN = new Set(["saved_cal_gone", "saved_cal_kept", "last_chief", "drive_partial", "drive_unlinked", "added_cal_off", "saved_cal_off", "added_cal_err", "saved_cal_err"]);
 function flashBanner(query) {
   const key = query && query.flash;
   // notice = 자유 문구(동기화 결과 등 동적 메시지). FLASH_MESSAGES 키가 아니므로 별도 처리 — esc로 이스케이프하고 길이 제한(배너 남용·깨짐 방지).

@@ -71,9 +71,10 @@ test("syncSessionEvent: 취소+무id는 updateEvent 미호출(유령 일정 방�
   const { syncSessionEvent } = require("../src/routes/sessions.routes");
   const pid = Number(db().prepare("INSERT INTO projects (title, project_type, artist) VALUES ('취소싱크','session','루나')").run().lastInsertRowid);
 
-  const origStatus = calendar.syncStatus, origUpdate = calendar.updateEvent;
+  const origStatus = calendar.syncStatus, origUpdate = calendar.updateEvent, origInspect = calendar.inspectEvent;
   let updateCalls = 0;
   calendar.syncStatus = () => ({ ok: true });
+  calendar.inspectEvent = async () => ({ state: "ok", event: {}, key: null });
   calendar.updateEvent = async () => { updateCalls++; return "evt-new"; };
   try {
     const noId = await syncSessionEvent(null, { id: 1, project_id: pid, status: "취소", gcal_event_id: null, session_date: "2099-01-01" });
@@ -82,7 +83,7 @@ test("syncSessionEvent: 취소+무id는 updateEvent 미호출(유령 일정 방�
     await syncSessionEvent(null, { id: 2, project_id: pid, status: "취소", gcal_event_id: "evt-123", session_date: "2099-01-01" });
     assert.equal(updateCalls, 1, "취소+id 있음: updateEvent 호출('(취소)' 제목 반영)");
   } finally {
-    calendar.syncStatus = origStatus; calendar.updateEvent = origUpdate;
+    calendar.syncStatus = origStatus; calendar.updateEvent = origUpdate; calendar.inspectEvent = origInspect;
   }
 });
 

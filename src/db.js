@@ -453,6 +453,7 @@ function init() {
   addColumn("sessions", "booker_name", "TEXT"); // 예약 담당자(담당자 마스터에서 선택, 담당 엔지니어와 별개)
   addColumn("sessions", "gcal_event_id", "TEXT"); // 예약 시 자동 생성한 구글 캘린더 일정 id(수정·삭제 추적)
   addColumn("sessions", "gcal_calendar_id", "TEXT"); // 그 일정이 올라간 캘린더 id(룸별 캘린더, 2026-10-22). NULL=스튜디오 캘린더(옛 일정)
+  addColumn("sessions", "gcal_sent", "TEXT"); // 마지막으로 구글에 보낸(또는 같다고 확인한) 시간 — calendar.timesKey 형식. NULL=기록 없음(개편 7단계)
   addColumn("sessions", "room_id", "INTEGER"); // 룸(스튜디오 공간). FK 없음(ALTER 한계) — 룸별 겹침 검사, 룸 삭제 시 코드가 NULL 처리(SET NULL 의미)
   // room_id 컬럼은 위 addColumn으로 보장되므로 의존 인덱스는 여기서 생성(big exec 블록보다 뒤).
   d.exec("CREATE INDEX IF NOT EXISTS idx_sessions_room ON sessions(room_id);");

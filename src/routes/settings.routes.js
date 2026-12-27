@@ -27,7 +27,6 @@ const {
   getParty,
   setPartyGoogleRef,
   syncSessionEngineerName,
-  setSessionEventId,
 } = require("../data");
 const { layout, pageHeader, esc, flashBanner } = require("../views");
 const {
@@ -58,7 +57,7 @@ const logoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize:
 const calendar = require("../calendar");
 const alerts = require("../notify");
 const mailer = require("../mailer");
-const { eventInputForSession } = require("./sessions.routes"); // 캘린더 재동기화 버튼 — 세션 캘린더 이벤트 입력(제목·설명) 재사용
+const { syncSessionEvent } = require("./sessions.routes"); // 캘린더 재동기화 버튼 — 세션 저장과 같은 동기화 경로
 
 const router = express.Router();
 
@@ -182,21 +181,13 @@ router.post("/studio-calendar", requireStaff, (req, res) => {
 // 실패는 개별 건너뛰고 계속(전체 중단 방지) — fail-safe. 결과는 notice로 안내.
 router.post("/resync-calendar", requireChief, asyncHandler(async (req, res) => {
   const rows = db().prepare("SELECT * FROM sessions WHERE gcal_event_id IS NOT NULL").all();
-  let ok = 0, fail = 0;
+  // 저장과 같은 경로 — 구글에서 바꾼 시간은 덮어쓰지 않고, 지운 일정은 되살리지 않는다(개편 7단계). 던지지 않는다.
+  let ok = 0, fail = 0, differ = 0;
   for (const s of rows) {
-    const project = db().prepare("SELECT * FROM projects WHERE id = ?").get(s.project_id);
-    if (!project) { fail++; continue; }
-    try {
-      const input = eventInputForSession(s, project);
-      const newId = await calendar.updateEvent(s.gcal_event_id, input, s.gcal_calendar_id, { recreate: s.status !== "취소" }); // 룸 캘린더가 바뀌었으면 여기서 옮겨진다
-      const calId = calendar.targetCalendarId(input);
-      if (newId && (newId !== s.gcal_event_id || calId !== s.gcal_calendar_id)) setSessionEventId(s.id, newId, calId);
-      if (newId) ok++; else fail++;
-    } catch (e) {
-      fail++;
-    }
+    const r = await syncSessionEvent(req.user, s);
+    if (r.kept || r.gone) differ++; else if (r.synced) ok++; else fail++;
   }
-  const notice = `캘린더 재동기화 완료 — 성공 ${ok}건${fail ? ` · 실패 ${fail}건` : ""}(총 ${rows.length}건)`;
+  const notice = `캘린더 재동기화 완료 — 성공 ${ok}건${differ ? ` · 캘린더에서 바뀐 일정 ${differ}건은 그대로 둠(일정 › 캘린더 확인)` : ""}${fail ? ` · 실패 ${fail}건` : ""}(총 ${rows.length}건)`;
   res.redirect(`/settings?s=google&notice=${encodeURIComponent(notice)}${fail ? "&notice_warn=1" : ""}`);
 }));
 

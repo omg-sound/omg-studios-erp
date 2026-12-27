@@ -101,6 +101,39 @@ function eventTimes(date, start, end, endDate, clearOpposite = false) {
 }
 
 /**
+ * 일정 시간의 비교용 문자열(개편 7단계). 종일 = `D|시작일|끝 다음날`, 시간 = `T|KST 시작|KST 끝`(분 단위).
+ * ERP 값은 eventTimes를 거쳐 만들므로 '보내는 형태'와 '비교하는 형태'가 갈리지 않는다. 읽을 수 없으면 null.
+ */
+function timesKey(ev) {
+  const s = ev && ev.start, e = ev && ev.end;
+  if (!s || !e) return null;
+  if (s.date && e.date) return `D|${s.date}|${e.date}`;
+  const kst = (v) => {
+    const ms = Date.parse(v || "");
+    return Number.isNaN(ms) ? null : new Date(ms + 9 * 3600000).toISOString().slice(0, 16);
+  };
+  const a = kst(s.dateTime), b = kst(e.dateTime);
+  return a && b ? `T|${a}|${b}` : null;
+}
+
+function sessionTimesKey(s) {
+  return timesKey(eventTimes(s.session_date, s.start_time, s.end_time, s.all_day ? s.end_date : null));
+}
+
+/** timesKey → 세션 칸. ERP가 표현할 수 없는 형태(24시간 이상 이어지는 시간 일정·길이 0)면 null. */
+function sessionTimesFromKey(key) {
+  const [kind, a, b] = String(key || "").split("|");
+  if (kind === "D" && RE_DATE.test(a) && RE_DATE.test(b) && b > a) {
+    const last = new Date(Date.parse(`${b}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+    return { session_date: a, all_day: 1, end_date: last > a ? last : null, start_time: null, end_time: null };
+  }
+  if (kind !== "T") return null;
+  const mins = (Date.parse(`${b}:00Z`) - Date.parse(`${a}:00Z`)) / 60000;
+  if (!(mins > 0 && mins < 1440)) return null;
+  return { session_date: a.slice(0, 10), all_day: 0, end_date: null, start_time: a.slice(11), end_time: b.slice(11) };
+}
+
+/**
  * 참석자 응답 상태(2026-10-22 사용자 결정). `{email}`만 보내면 구글이 응답을 needsAction으로
  * 되돌려, 세션을 저장하거나 재동기화할 때마다 전원이 '응답 대기'가 됐다(실측: accepted → needsAction).
  * → ①이미 응답한 사람(accepted·declined·tentative)은 그 응답을 그대로 둔다 ②응답 전인 하우스 엔지니어(autoAccept)는
@@ -118,8 +151,9 @@ function attendeeList(emails, prev = null, autoAccept = null) {
   });
 }
 
-function eventBody({ title, location, description, date, start, end, endDate, attendees, autoAccept }, clearOpposite = false, prevAttendees = null) {
-  const body = Object.assign({ summary: title || "스튜디오 세션" }, eventTimes(date, start, end, endDate, clearOpposite));
+function eventBody({ title, location, description, date, start, end, endDate, attendees, autoAccept, keepTimes }, clearOpposite = false, prevAttendees = null) {
+  // keepTimes(갱신 전용) = 구글에서 바꾼 시간을 덮어쓰지 않는다 — 시간을 아예 보내지 않는다(개편 7단계).
+  const body = Object.assign({ summary: title || "스튜디오 세션" }, keepTimes ? {} : eventTimes(date, start, end, endDate, clearOpposite));
   if (location) body.location = location;
   if (description) body.description = description;
   // 참석자(프로젝트 매니저·예약담당자·담당엔지니어 이메일). 초대 메일은 안 보냄(캘린더 이벤트에만 표시) — sendUpdates 미지정(기본 none).
@@ -166,6 +200,50 @@ async function createEvent(input = {}) {
   }
 }
 
+const isGone = (e) => Boolean(e && (e.code === 404 || e.code === 410));
+
+/**
+ * 일정 하나의 지금 상태. { state: "ok", event, key } | { state: "gone" } | { state: "error" }.
+ * ⚠️ 지운 일정은 한동안 404가 아니라 `status: "cancelled"`로 읽힌다 — 둘 다 gone. 그 밖의 오류는 **절대 gone이 아니다**.
+ */
+async function inspectEvent(eventId, calendarId = null) {
+  const cal = calendarClient();
+  const calId = calendarId || getStudioCalendarId();
+  if (!cal || !calId || !eventId) return { state: "error" };
+  try {
+    const { data } = await cal.events.get({ calendarId: calId, eventId });
+    if (data && data.status === "cancelled") return { state: "gone" };
+    return { state: "ok", event: data || {}, key: timesKey(data) };
+  } catch (e) {
+    if (isGone(e)) return { state: "gone" };
+    console.error(`[calendar] inspectEvent 실패 — code=${e && e.code} msg=${e && e.message}`);
+    return { state: "error" };
+  }
+}
+
+/** 기간 안 일정의 id·시간·삭제 여부만(제목은 읽지 않는다). 한 쪽이라도 실패하면 null — 반쪽 목록으로 판단하지 않는다. */
+async function listEventTimes(calendarId, fromYmd, toYmd) {
+  const cal = calendarClient();
+  if (!cal || !calendarId) return null;
+  const out = [];
+  try {
+    let pageToken;
+    do {
+      const { data } = await cal.events.list({
+        calendarId, pageToken, showDeleted: true, singleEvents: true, maxResults: 2500,
+        timeMin: rfc3339Kst(fromYmd, "00:00"), timeMax: rfc3339Kst(toYmd, "00:00"),
+        fields: "nextPageToken,items(id,status,start,end)",
+      });
+      for (const ev of data.items || []) out.push({ id: ev.id, gone: ev.status === "cancelled", key: timesKey(ev) });
+      pageToken = data.nextPageToken;
+    } while (pageToken);
+    return out;
+  } catch (e) {
+    console.error(`[calendar] listEventTimes 실패 — code=${e && e.code} msg=${e && e.message}`);
+    return null;
+  }
+}
+
 /**
  * 기존 일정 수정(시간/제목/장소) → event id. 일정이 없으면(404) 새로 만들어 새 id 반환.
  * `fromCalendarId` = 그 일정이 지금 있는 캘린더(sessions.gcal_calendar_id, NULL=스튜디오 캘린더).
@@ -174,7 +252,7 @@ async function createEvent(input = {}) {
  * `recreate=false`(취소 세션) — 구글에서 일정이 지워졌으면(404) 되살리지 않고 null. 사람이 지운 취소 기록을
  * 재동기화가 다시 만들어 내면 안 된다.
  */
-async function updateEvent(eventId, input = {}, fromCalendarId = null, { recreate = true } = {}) {
+async function updateEvent(eventId, input = {}, fromCalendarId = null, { recreate = true, current = null } = {}) {
   const cal = calendarClient();
   const calId = targetCalendarId(input);
   if (!cal || !calId || !RE_DATE.test(input.date)) {
@@ -193,11 +271,14 @@ async function updateEvent(eventId, input = {}, fromCalendarId = null, { recreat
     }
   }
   // 현재 참석자 응답을 읽어 보존한다(attendeeList). 읽기 실패는 무시 — 없으면 전원 accepted로 보낸다(404는 아래 patch가 처리).
-  let prevAttendees = null;
-  try {
-    const { data } = await cal.events.get({ calendarId: calId, eventId });
-    prevAttendees = (data && data.attendees) || null;
-  } catch (_e) { /* fail-safe */ }
+  // current = 호출부가 방금 읽은 일정(inspectEvent) — 있으면 다시 읽지 않는다.
+  let prevAttendees = (current && current.attendees) || null;
+  if (!current) {
+    try {
+      const { data } = await cal.events.get({ calendarId: calId, eventId });
+      prevAttendees = (data && data.attendees) || null;
+    } catch (_e) { /* fail-safe */ }
+  }
   try {
     // clearOpposite=true — patch 병합으로 date/dateTime이 공존하지 않게(종일↔시간 전환, 위 eventTimes 참조).
     await cal.events.patch({ calendarId: calId, eventId, requestBody: eventBody(input, true, prevAttendees) });
@@ -206,8 +287,8 @@ async function updateEvent(eventId, input = {}, fromCalendarId = null, { recreat
     if (e && e.code === 404) return recreate ? createEvent(input) : null; // 외부에서 지워졌으면 재생성
     // 400이면 시간 형태 충돌일 가능성이 크다(종일↔시간 전환). null로 지우는 방식은 **구글 문서에 명시가 없어**
     // 확증할 수 없으므로, 병합 자체가 없는 update(전체 교체)로 한 번 더 시도한다. 우리는 제목·장소·설명·
-    // 참석자·시간을 매번 전부 보내므로 교체해도 잃는 것이 없다(앱→구글 단방향이라 캘린더는 DB의 복제다).
-    if (e && e.code === 400) {
+    // 참석자·시간을 매번 전부 보내므로 교체해도 잃는 것이 없다(구글에서 바꾼 시간을 남기는 갱신은 위 keepTimes 조건으로 여기 오지 않는다).
+    if (e && e.code === 400 && !input.keepTimes) { // 시간을 안 보낸 갱신은 전체 교체로 되풀이할 수 없다
       try {
         await cal.events.update({ calendarId: calId, eventId, requestBody: eventBody(input, false, prevAttendees) });
         console.warn(`[calendar] updateEvent patch 400 → update로 복구 — msg=${e && e.message}`);
@@ -252,6 +333,9 @@ module.exports = {
   targetCalendarId,
   rfc3339Kst,
   eventTimes, // 종일/다일/야간 시간 조립(순수) — 테스트 노출(KST +1일 산술 회귀 잠금)
+  timesKey, sessionTimesKey, sessionTimesFromKey, // 비교용 시간 문자열(개편 7단계)
+  inspectEvent,
+  listEventTimes,
   eventBody,
   attendeeList, // 참석자 응답 규칙(순수) — 테스트 노출
   createEvent,

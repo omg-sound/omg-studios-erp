@@ -17,6 +17,8 @@ const {
   setSessionStatus,
   setSessionWaived,
   setSessionEventId,
+  setSessionSent,
+  setSessionTimes,
   deleteSession,
   busySessionRanges,
   sessionAttendeeEmails,
@@ -34,6 +36,8 @@ const { todayYmd } = require("../lib/date");
 const { asyncHandler } = require("../lib/async");
 const { placeLabel } = require("../lib/place-label"); // Places Details → 캘린더 제목용 짧은 장소 라벨
 const calendar = require("../calendar");
+const calendarCheck = require("../calendar-check"); // 구글과 다른 일정(개편 7단계)
+const { calendarCheckPage, calendarCheckBanner, timesLabel } = require("../views.calendar-check");
 
 const router = express.Router();
 
@@ -99,10 +103,17 @@ function eventInputForSession(session, project) {
 }
 
 /**
- * 세션 저장 후 구글 캘린더 일정 동기화(생성/수정/삭제). fail-safe(예약은 안 막힘) + 결과 반환.
- * 반환 { synced:bool, reason?:string } — synced=false면 저장 후 사용자에게 이유 안내(설정 확인).
+ * 세션 저장 후 구글 캘린더 일정 동기화(생성/수정). fail-safe(예약은 안 막힘) + 결과 반환.
+ * 반환 { synced, setup?, reason?, kept?, overwrote?, gone? } — calFlash가 안내 문구를 고른다.
+ *
+ * 🔒 **구글에서 바꾼 것을 말없이 덮어쓰지 않는다**(개편 7단계, 07 문서 §4-2):
+ *  · 구글 값 = 마지막으로 보낸 값 → 평소대로 전부 보낸다
+ *  · 다르고, 이번 저장이 시간을 고쳤다(`prevKey`≠지금) → ERP 값으로 덮고, 덮은 값을 `overwrote`로 알린다
+ *  · 다르고, 시간은 안 고쳤다 → 시간만 빼고 보낸다(`kept`)
+ *  · 구글에서 지워졌다 → 다시 만들지 않는다(`gone`)
+ * `force` = 확인 화면에서 사람이 'ERP 시간으로'를 고른 경우 — 위 판단 없이 보낸다.
  */
-async function syncSessionEvent(user, session) {
+async function syncSessionEvent(user, session, { prevKey = null, force = false } = {}) {
   const project = getProjectForUser(user, session.project_id);
   if (!project) return { synced: false, reason: "프로젝트를 찾을 수 없음" };
   // 취소된 세션도 삭제하지 않고 '(취소)' 제목으로 업데이트해 기록으로 남긴다(eventInputForSession이 prefix 처리, 2026-07-15 사용자 요청).
@@ -116,12 +127,31 @@ async function syncSessionEvent(user, session) {
   if (session.status === "취소" && !session.gcal_event_id) return { synced: true };
   try {
     const input = eventInputForSession(session, project);
-    const newId = await calendar.updateEvent(session.gcal_event_id || null, input, session.gcal_calendar_id, { recreate: session.status !== "취소" });
+    const erpKey = calendar.sessionTimesKey(session);
+    let current = null, kept = false, overwrote = "";
+    if (session.gcal_event_id) {
+      const now = await calendar.inspectEvent(session.gcal_event_id, session.gcal_calendar_id);
+      if (now.state === "error") return { synced: false, reason: "구글 캘린더 일정을 읽지 못함(서버 로그 확인)" };
+      if (now.state === "gone") {
+        if (session.status === "취소") { calendarCheck.resolve(session.id); return { synced: true }; } // 취소 기록은 되살리지 않는다
+        calendarCheck.note(session.id, { gone: true });
+        return { synced: false, gone: true, reason: "구글 캘린더에서 지워진 일정" };
+      }
+      current = now.event;
+      if (!force && now.key && now.key !== erpKey && now.key !== session.gcal_sent) {
+        const timeChanged = Boolean(prevKey && prevKey !== erpKey);
+        if (!timeChanged) kept = true;
+        else if (now.key !== prevKey) overwrote = now.key; // 기록이 없는 옛 세션: 고치기 전 값과 같았으면 덮은 게 없다
+      }
+      if (kept) { input.keepTimes = true; calendarCheck.note(session.id, { googleKey: now.key }); }
+    }
+    const newId = await calendar.updateEvent(session.gcal_event_id || null, input, session.gcal_calendar_id, { recreate: false, current });
+    if (!newId) return { synced: false, reason: "구글 캘린더 API 오류(서버 로그 확인)" };
     // 일정 id와 함께 **어느 캘린더에 있는지**도 기록한다 — 룸을 바꿔 다른 캘린더로 옮겨 갈 때·삭제할 때 출발지가 된다.
     const calId = calendar.targetCalendarId(input);
-    if (newId && (newId !== session.gcal_event_id || calId !== session.gcal_calendar_id)) setSessionEventId(session.id, newId, calId);
-    if (!newId) return { synced: false, reason: "구글 캘린더 API 오류(서버 로그 확인)" };
-    return { synced: true };
+    if (newId !== session.gcal_event_id || calId !== session.gcal_calendar_id) setSessionEventId(session.id, newId, calId);
+    if (!kept) { setSessionSent(session.id, erpKey); calendarCheck.resolve(session.id); }
+    return { synced: true, ...(kept ? { kept } : {}), ...(overwrote ? { overwrote } : {}) };
   } catch (e) {
     console.error("[sessions] 캘린더 동기화 실패 —", (e && e.message) || e);
     return { synced: false, reason: "동기화 중 오류(서버 로그 확인)" };
@@ -133,7 +163,10 @@ async function syncSessionEvent(user, session) {
  * 설정 문제는 사용자가 환경설정에서 고칠 수 있고, API 오류는 다시 저장하거나 재동기화할 일이다.
  */
 function calFlash(cal, okKey) {
-  if (!cal || cal.synced !== false) return okKey;
+  if (!cal) return okKey;
+  if (cal.gone) return `${okKey}_cal_gone`;
+  if (cal.kept) return `${okKey}_cal_kept`;
+  if (cal.synced !== false) return okKey;
   return cal.setup ? `${okKey}_cal_off` : `${okKey}_cal_err`;
 }
 
@@ -214,6 +247,7 @@ router.get("/sessions", requireAuth, (req, res) => {
 
   const body = `
     ${flashBanner(req.query)}
+    ${editable ? calendarCheckBanner(calendarCheck.pending().length) : ""}
     ${pageHeader({ title: "일정", desc: "스튜디오 세션(녹음 · 믹싱 · 마스터링)", action: viewToggle })}
     ${content}`;
   res.send(layout({ title: "일정", user: req.user, current: "/sessions", body, wide: true })); // 목록·캘린더 모두 넓게(2026-07-16 레이아웃 통일)
@@ -357,6 +391,8 @@ router.post("/sessions", requireEditor, asyncHandler(async (req, res) => {
 // ── 세션 수정 ──
 router.post("/sessions/:id", requireEditor, asyncHandler(async (req, res) => {
   let s;
+  const before = getSessionForUser(req.user, Number(req.params.id));
+  const prevKey = before ? calendar.sessionTimesKey(before) : null; // 이번 저장이 시간을 고쳤는지 판단용
   try {
     s = updateSession(req.user, Number(req.params.id), req.body);
   } catch (e) {
@@ -367,8 +403,11 @@ router.post("/sessions/:id", requireEditor, asyncHandler(async (req, res) => {
     return sessionInputError(e, res, req.user);
   }
   if (!s) return res.status(404).send("세션을 찾을 수 없습니다.");
-  const cal = await syncSessionEvent(req.user, s); // 일정 수정(취소면 삭제, id 없으면 생성) + 결과
-  res.redirect(`/projects/${s.project_id}?tab=sessions&open=${s.id}&flash=${calFlash(cal, "saved")}`);
+  const cal = await syncSessionEvent(req.user, s, { prevKey }); // 일정 수정(id 없으면 생성) + 결과
+  const note = cal.overwrote
+    ? `notice=${encodeURIComponent(`저장됨 · 구글 캘린더에서 바꾼 ${timesLabel(cal.overwrote)}을 ERP 시간으로 덮어썼습니다`)}&notice_warn=1`
+    : `flash=${calFlash(cal, "saved")}`;
+  res.redirect(`/projects/${s.project_id}?tab=sessions&open=${s.id}&${note}`);
 }));
 
 // ── 일정 취소 / 취소 해제(개편 5단계 — 완료 상태 없음. setSessionStatus가 '취소' 외 값은 전부 '예정'으로) ──
@@ -406,6 +445,73 @@ router.post("/sessions/:id/waive", requireEditor, (req, res) => {
   if (!r) return res.status(404).send("세션을 찾을 수 없습니다.");
   res.redirect(safePath(req.body.return) || `/projects/${r.project_id}?tab=invoice`); // 청구 대기함에서 누르면 대기함으로(개편 3단계)
 });
+
+// ── 캘린더 확인(개편 7단계) — 구글에서 옮기거나 지운 일정을 사람이 골라 맞춘다 ──
+const CHECK_PATH = "/sessions/calendar-check";
+const checkRedirect = (res, notice, warn = false, extra = "") => res.redirect(`${CHECK_PATH}?notice=${encodeURIComponent(notice)}${warn ? "&notice_warn=1" : ""}${extra}`);
+
+router.get(CHECK_PATH, requireEditor, (req, res) => {
+  const body = flashBanner(req.query) + calendarCheckPage({ items: calendarCheck.pending(), status: calendarCheck.status(), conflictId: Number(req.query.conflict) || null });
+  res.send(layout({ title: "캘린더 확인", user: req.user, current: "/sessions", body }));
+});
+
+router.post(`${CHECK_PATH}/run`, requireEditor, asyncHandler(async (req, res) => {
+  const r = await calendarCheck.run();
+  checkRedirect(res, r.error || "확인했습니다.", Boolean(r.error));
+}));
+
+/** 적용 직전 재확인: 화면에서 본 구글 값(seen)과 지금 값이 같을 때만 진행한다. 다르면 안내하고 false. */
+async function sameAsSeen(req, res, s) {
+  const now = await calendar.inspectEvent(s.gcal_event_id, s.gcal_calendar_id);
+  if (now.state === "error") { checkRedirect(res, "구글 캘린더를 읽지 못했습니다. 잠시 뒤 다시 시도하세요.", true); return false; }
+  const key = now.state === "gone" ? "gone" : now.key;
+  if (key && key === req.body.seen) return true;
+  calendarCheck.note(s.id, now.state === "gone" ? { gone: true } : { googleKey: now.key });
+  checkRedirect(res, "그사이 캘린더가 또 바뀌었습니다. 다시 확인하세요.", true);
+  return false;
+}
+
+const checkAction = (fn) => asyncHandler(async (req, res) => {
+  const s = getSessionForUser(req.user, Number(req.params.id));
+  if (!s || !s.gcal_event_id || s.status === "취소") return checkRedirect(res, "이미 처리됐거나 없는 일정입니다.", true);
+  if (!(await sameAsSeen(req, res, s))) return;
+  try {
+    await fn(req, res, s);
+  } catch (e) {
+    if (e.message === "SESSION_INVOICED") return checkRedirect(res, "이미 청구된 세션이라 ERP에서 바꿀 수 없습니다.", true);
+    if (e.message === "SESSION_TIME_CONFLICT") {
+      const c = e.conflict;
+      return checkRedirect(res, `같은 룸에 겹치는 세션이 있습니다 — ${c.project_title} (${c.session_date} ${c.start_time}–${c.end_time})`, true, `&conflict=${s.id}`);
+    }
+    throw e;
+  }
+});
+
+// 캘린더 시간으로 변경 — 구글은 이미 그 시간이라 다시 보내지 않는다.
+router.post("/sessions/:id/calendar-apply", requireEditor, checkAction(async (req, res, s) => {
+  const times = calendar.sessionTimesFromKey(req.body.seen);
+  if (!times) return checkRedirect(res, "ERP에 저장할 수 없는 시간입니다(24시간 이상). ERP에서 직접 고치세요.", true);
+  setSessionTimes(req.user, s.id, times, { allowConflict: req.body.override_conflict === "1" });
+  setSessionSent(s.id, req.body.seen);
+  calendarCheck.resolve(s.id);
+  checkRedirect(res, "ERP를 캘린더 시간으로 바꿨습니다.");
+}));
+
+// ERP 시간으로 되돌리기 · 다시 보내기 · (지워진 일정) 다시 올리기
+router.post("/sessions/:id/calendar-push", requireEditor, checkAction(async (req, res, s) => {
+  const gone = req.body.seen === "gone";
+  const r = await syncSessionEvent(req.user, gone ? { ...s, gcal_event_id: null, gcal_calendar_id: null } : s, { force: true });
+  if (!r.synced) return checkRedirect(res, "구글 캘린더에 반영하지 못했습니다. 잠시 뒤 다시 시도하세요.", true);
+  checkRedirect(res, gone ? "캘린더에 다시 올렸습니다." : "캘린더를 ERP 시간으로 바꿨습니다.");
+}));
+
+// 구글에서 지운 일정 → 세션 취소(세션은 남는다). 구글에는 새로 만들지 않는다.
+router.post("/sessions/:id/calendar-cancel", requireEditor, checkAction(async (req, res, s) => {
+  if (req.body.seen !== "gone") return checkRedirect(res, "캘린더에 남아 있는 일정입니다.", true);
+  setSessionStatus(req.user, s.id, "취소");
+  calendarCheck.resolve(s.id);
+  checkRedirect(res, "세션을 취소했습니다.");
+}));
 
 // ── 세션 삭제 ──
 router.post("/sessions/:id/delete", requireEditor, asyncHandler(async (req, res) => {

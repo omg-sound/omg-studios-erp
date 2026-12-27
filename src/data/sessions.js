@@ -497,6 +497,27 @@ function setSessionEventId(sessionId, eventId, calendarId = null) {
   db().prepare("UPDATE sessions SET gcal_event_id = ?, gcal_calendar_id = ? WHERE id = ?").run(eventId || null, calendarId || null, sessionId);
 }
 
+/** 마지막으로 구글에 보낸 시간 기록(calendar.timesKey 형식) — '구글에서 바꿨는지'를 가르는 기준(개편 7단계). */
+function setSessionSent(sessionId, key) {
+  db().prepare("UPDATE sessions SET gcal_sent = ? WHERE id = ?").run(key || null, Number(sessionId));
+}
+
+/**
+ * 날짜·시간만 바꾼다(캘린더 확인에서 '캘린더 시간으로 변경'). 청구 잠금·겹침 검사는 세션 수정과 같은 것을 쓴다.
+ * `times` = calendar.sessionTimesFromKey 결과.
+ */
+function setSessionTimes(user, sessionId, times, { allowConflict = false } = {}) {
+  const { isSessionInvoiced } = require("../data"); // invoices와 상호의존 → 지연 require
+  const s = getSessionForUser(user, sessionId);
+  if (!s) return null;
+  if (isSessionInvoiced(s.id)) throw new Error("SESSION_INVOICED");
+  if (!times || !isValidYmd(times.session_date)) throw new Error("SESSION_DATE_REQUIRED");
+  assertNoSessionConflict({ ...s, ...times }, s.id, allowConflict);
+  db().prepare("UPDATE sessions SET session_date=@session_date, all_day=@all_day, end_date=@end_date, start_time=@start_time, end_time=@end_time WHERE id=@id")
+    .run({ session_date: times.session_date, all_day: times.all_day, end_date: times.end_date, start_time: times.start_time, end_time: times.end_time, id: s.id });
+  return db().prepare("SELECT * FROM sessions WHERE id = ?").get(s.id);
+}
+
 /**
  * 일정 취소 / 취소 해제. 개편 5단계(2026-10-13)부터 세션 상태는 **'취소'냐 아니냐**뿐이다 — '취소' 외의 값은
  * 전부 '예정'(살아 있는 일정)으로 저장한다. 옛 '완료' 값은 DB에 남아 있어도 읽는 곳이 없다(되짚을 근거로만 둔다).
@@ -666,6 +687,8 @@ module.exports = {
   createSession,
   updateSession,
   setSessionEventId,
+  setSessionSent,
+  setSessionTimes,
   setSessionStatus,
   setSessionWaived,
   deleteSession,
