@@ -21,6 +21,9 @@ paths:
 - `engineer_id`는 첫 엔지니어(매출의 주인), 전체 배정은 `session_engineers`. 🔒 `setSessionEngineers`는 **달라진 것만** 고친다. 통째로 다시 넣으면 지급 기록이 지워진다. 지급한 사람을 빼면 `PAYOUT_LOCKED`, 유지한 채 시간만 고치는 것은 된다.
 - 예약 담당자 값은 `bookerRef` 형식(번호, 모르는 옛 기록은 `name:이름`).
 
+- 🔒 일정 목록·검색은 `listScheduleRows` 하나다. 개수는 거른 **뒤에** 자른다(먼저 자르면 오래된 세션이 검색되지 않는다). 회귀 `session-list.test.js`.
+- 세션 편집은 프로젝트 화면 한 곳뿐이다. 목록·캘린더·검색은 `?tab=sessions&open=<id>#sess-<id>`로 그 줄을 펼쳐 연다.
+
 ## 시간 입력
 - 소요 시간의 기준은 app.js `curDur`. 최대 16시간(960분). 1Pro = 예약 기본값의 기본 세션 시간.
 - 종일은 서버가 기준: `all_day=1`이면 시간을 버린다. 여러 날은 `end_date`.

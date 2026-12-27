@@ -543,7 +543,7 @@ function attachBilling(rows) {
   return rows.map(withBilling);
 }
 
-/** 다가오는 세션(오늘 이후, 취소 제외) — 일정·오늘 화면. */
+/** 다가오는 세션(오늘 이후, 취소 제외) — 오늘 화면. */
 function upcomingSessions(_user, { limit = 50 } = {}) {
   return attachBilling(
     db()
@@ -557,37 +557,37 @@ function upcomingSessions(_user, { limit = 50 } = {}) {
   );
 }
 
-/** 세션 검색(전역 검색 suggest 전용, 2026-08-22 감사) — 예전엔 upcomingSessions(100)+pastSessions(100)를
- * 합쳐 attachBilling(단가 계산, suggest엔 불필요)까지 태운 뒤 JS로 걸러 5건만 썼다. 검색창은 키 입력마다
- * 호출되므로 SQL LIKE + LIMIT로 직접 거른다(billing 계산 생략). */
+// 세션 검색 조건 — 전역 검색과 일정 목록이 함께 쓴다. 배정된 엔지니어 전원과 장소까지 본다.
+const SESSION_MATCH = `(p.title LIKE @like OR p.artist LIKE @like OR p.artist_company LIKE @like OR p.production_company LIKE @like
+  OR s.booker_name LIKE @like OR s.engineer_name LIKE @like OR s.session_type LIKE @like OR s.memo LIKE @like
+  OR s.location_label LIKE @like OR s.location LIKE @like OR r.name LIKE @like
+  OR EXISTS (SELECT 1 FROM session_engineers se JOIN project_managers pm ON pm.id = se.manager_id WHERE se.session_id = s.id AND pm.name LIKE @like))`;
+
+/** 세션 검색(전역 검색) — 최근 날짜부터. */
 function searchSessions(q, limit = 5) {
-  const term = String(q || "").trim();
-  if (!term) return [];
-  const like = `%${term}%`;
-  return db()
-    .prepare(
-      `SELECT s.*, p.title AS project_title, p.artist, p.artist_company, p.production_company FROM sessions s
-       JOIN projects p ON p.id = s.project_id
-       WHERE p.title LIKE @like OR p.artist LIKE @like OR p.artist_company LIKE @like OR p.production_company LIKE @like
-          OR s.booker_name LIKE @like OR s.engineer_name LIKE @like OR s.session_type LIKE @like OR s.memo LIKE @like
-       ORDER BY s.session_date DESC, s.start_time DESC, s.id DESC
-       LIMIT @limit`
-    )
-    .all({ like, limit });
+  return String(q || "").trim() ? listScheduleRows({ q, limit }).rows : [];
 }
 
-/** 지난 세션(오늘 이전) — 전역 일정. */
-function pastSessions(_user, { limit = 30 } = {}) {
-  return attachBilling(
-    db()
-      .prepare(
-        `SELECT s.*, p.title AS project_title, p.artist, p.artist_company, p.production_company FROM sessions s
-         JOIN projects p ON p.id = s.project_id
-         WHERE s.session_date < ?
-         ORDER BY s.session_date DESC, s.start_time DESC, s.id DESC LIMIT ?`
-      )
-      .all(todayYmd(), limit)
-  );
+/**
+ * 일정 목록의 줄. q가 있으면 전체 세션에서 찾고(취소 포함, 최근부터), 없으면 when으로 나눈다.
+ * 🔒 개수는 거른 **뒤에** 자른다 — 먼저 자르면 오래된 세션이 검색되지 않는다. total = 자르기 전 건수.
+ * @param {{q?:string, when?:"upcoming"|"past", limit?:number}} f upcoming=오늘부터(취소 제외), past=어제까지(취소 포함)
+ */
+function listScheduleRows({ q = "", when = "upcoming", limit = 100 } = {}) {
+  const term = String(q || "").trim();
+  const upcoming = !term && when !== "past";
+  const where = term ? SESSION_MATCH : upcoming ? "s.session_date >= @today AND s.status <> '취소'" : "s.session_date < @today";
+  const args = term ? { like: `%${term}%` } : { today: todayYmd() };
+  const from = "FROM sessions s JOIN projects p ON p.id = s.project_id LEFT JOIN rooms r ON r.id = s.room_id";
+  const dir = upcoming ? "ASC" : "DESC";
+  const rows = db().prepare(
+    `SELECT s.*, p.title AS project_title, p.artist, p.artist_company, p.production_company, r.name AS room_name,
+            (SELECT group_concat(name, ', ') FROM (SELECT pm.name FROM session_engineers se JOIN project_managers pm ON pm.id = se.manager_id
+               WHERE se.session_id = s.id ORDER BY se.created_at, pm.name COLLATE NOCASE)) AS engineer_names
+       ${from} WHERE ${where}
+      ORDER BY s.session_date ${dir}, s.start_time ${dir}, s.id ${dir} LIMIT @limit`
+  ).all({ ...args, limit });
+  return { rows, total: db().prepare(`SELECT count(*) AS n ${from} WHERE ${where}`).get(args).n };
 }
 
 /** 특정 월(YYYY-MM)의 세션 + 프로젝트명 — 캘린더 뷰용. 취소 세션도 포함(monthCalendar 칩이 opacity-60로
@@ -637,8 +637,9 @@ function sessionsForCalendar(_user, ym) {
 function getSessionCard(_user, id) {
   const row = db()
     .prepare(
-      `SELECT s.*, p.title AS project_title, p.artist, p.artist_company, p.production_company FROM sessions s
-       JOIN projects p ON p.id = s.project_id WHERE s.id = ?`
+      `SELECT s.*, p.title AS project_title, p.artist, p.artist_company, p.production_company, r.name AS room_name,
+              EXISTS (SELECT 1 FROM invoice_items ii WHERE ii.session_id = s.id) AS invoiced FROM sessions s
+       JOIN projects p ON p.id = s.project_id LEFT JOIN rooms r ON r.id = s.room_id WHERE s.id = ?`
     )
     .get(Number(id));
   return row ? withBilling(row) : null;
@@ -666,7 +667,7 @@ module.exports = {
   deleteSession,
   upcomingSessions,
   searchSessions,
-  pastSessions,
+  listScheduleRows,
   sessionsForMonth,
   sessionsForCalendar,
   getSessionCard,

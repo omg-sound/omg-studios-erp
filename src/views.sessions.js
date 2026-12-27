@@ -3,8 +3,8 @@
 /** 세션(스튜디오 일정) 렌더 — 프로젝트 상세 섹션 + 전역 일정에서 공유. */
 
 const { config, SESSION_TYPES, RENTAL_SESSION_TYPES, SESSION_STATUS_BADGE } = require("./config");
-const { esc, formatKRW, detailsChevron, explain, dirtyActionRow, personCombo, personLabel, dateCombo } = require("./views");
-const { formatYmdShort, ddayLabel, todayYmd, minutesBetween, durationKo, calendarMonthCells } = require("./lib/date");
+const { esc, formatKRW, detailsChevron, explain, tabBar, personCombo, personLabel, dateCombo } = require("./views");
+const { formatYmdShort, todayYmd, minutesBetween, durationKo, calendarMonthCells } = require("./lib/date");
 const { listRooms, getRoom, getDefaultBooker, bookerRef, resolveBookerRef, getProMinutes, contactOptions, partyOptions, listSessionDirectors, listSessionEngineers, listProjectManagers } = require("./data");
 
 /**
@@ -283,158 +283,46 @@ function sessionBookingFields(s, managers, rooms, defaultBooker = "", pmName = "
     </details>`;
 }
 
-/** 세션 한 행. showProject=true면 프로젝트명 링크 표시(전역 일정). tracks 전달 시 청구 작업 생성 폼 노출. */
-function sessionRow(s, { isAdmin = false, managers = [], rooms, showProject = false, optionsRef = "" } = {}) {
-  const typeBadge = `<span class="badge bg-bg text-muted">${esc(s.session_type)}</span>`;
-  // 상태 배지: 취소만(개편 5단계 — 완료 개념 없음. 예정·완료 값은 같은 '살아 있는 일정'으로 본다).
-  const statusBadge = s.status !== "취소"
-    ? ""
-    : `<span class="badge ${SESSION_STATUS_BADGE[s.status] || "bg-muted/10 text-muted"}">${esc(s.status)}</span>`;
-  const dday = s.status !== "취소" && s.session_date >= todayYmd() ? ` · ${esc(ddayLabel(s.session_date))}` : "";
-  const directors = listSessionDirectors(s.id);
-  // 하위 정보를 줄 단위로 쌓는다(사용자 요청): 회사 / 아티스트 / (예약·엔지니어 한 줄) / 디렉터 / 메모.
-  const company = String(s.production_company || s.artist_company || "").trim(); // 제작사 우선, 없으면 소속사
-  const artist = String(s.artist || "").trim();
-  const projLink = (text) => `<a href="/projects/${s.project_id}" class="text-primary hover:underline">${esc(text)}</a>`;
-  const infoLines = [];
-  if (showProject) {
-    // 회사·아티스트를 별도 줄로. 프로젝트 링크는 회사(없으면 아티스트, 둘 다 없으면 제목)에 건다.
-    if (company) {
-      infoLines.push(projLink(company));
-      if (artist) infoLines.push(`<span class="text-fg/80">${esc(artist)}</span>`);
-    } else if (artist) {
-      infoLines.push(projLink(artist));
-    } else if (s.project_title) {
-      infoLines.push(projLink(s.project_title));
-    }
-  }
-  const engineers = listSessionEngineers(s.id);
-  const bookerEng = [
-    s.booker_name ? `예약 ${esc(s.booker_name)}` : "",
-    engineers.length ? `엔지니어 ${engineers.map((e) => esc(e.name)).join(", ")}` : "",
-  ].filter(Boolean).join(" · ");
-  if (bookerEng) infoLines.push(bookerEng); // 예약 담당자 · 담당 엔지니어 = 같은 줄
-  if (directors.length) infoLines.push(`디렉터 ${directors.map((d) => esc(personLabel(d.name, d.activity_name))).join(", ")}`); // 디렉터 = 다음 줄, 아티스트면 본명 (활동명) 병기
-  if (!bookerEng && !directors.length) infoLines.push("담당자 미정");
-  if (s.memo) infoLines.push(esc(s.memo));
-  const sub = infoLines.map((l) => `<div class="truncate">${l}</div>`).join("");
-  // 녹음 세션은 청구 탭에서 직접 청구된다(곡·콘텐츠/버튼 없음). 여기선 예상액·청구상태만 표시.
-  // 세 항목(예상 청구액 / 소요·종류 / 청구상태)을 flex-wrap 묶음으로 — 데스크톱 1줄, 좁아지면 항목 단위로 2·3줄(각 항목은 whitespace-nowrap로 안 찌그러짐).
-  const billStatusChunk = s.invoiced
-    ? '<span class="whitespace-nowrap text-muted">청구됨</span>'
-    : s.billed_task_id
-      ? '<span class="whitespace-nowrap text-muted">작업 생성됨</span>'
-      : s.session_date <= todayYmd()
-        ? '<span class="whitespace-nowrap text-success">청구 가능</span>'
-        : '<span class="whitespace-nowrap text-muted">일정 전</span>';
-  // 금액은 청구된 세션만(발행 때 정한 금액) — 청구 전엔 금액이 없다(2026-10-14 사용자 결정, 청구서 작성 화면에서 정한다).
-  const amountChunk = s.invoiced && s.billing && s.billing.fixed
-    ? `<span class="whitespace-nowrap text-success">청구액 ${formatKRW(s.billing.amount)}</span>`
-    : "";
-  const billLine = s.billing
-    ? `<div class="mt-1 flex flex-wrap items-baseline justify-end gap-x-2.5 gap-y-0.5 break-keep text-xs tabular">
-         ${amountChunk}
-         <span class="break-keep text-muted">${s.billing.allDay ? "종일" : `${Math.floor(s.billing.minutes / 60)}시간 ${s.billing.minutes % 60}분`} · ${esc(s.billing.item.name)}</span>
-         ${billStatusChunk}
-       </div>`
-    : "";
-  // 청구 결핍 사유: 지난 대관 세션에 시간이 없어 청구 정보를 못 만들면 침묵하지 않고 사유를 옅게 안내(미청구·미전환 한정).
-  const billReason = !s.billing && RENTAL_SESSION_TYPES.includes(s.session_type) && s.status !== "취소" && s.session_date <= todayYmd() && !s.invoiced && !s.billed_task_id
-    ? "청구하려면 시작·소요 시간을 입력하세요"
-    : "";
-  const reasonLine = billReason ? `<div class="mt-0.5 text-xs text-muted/70">${esc(billReason)}</div>` : "";
-  // 외부 일정이면 청구 줄이 비운 자리에 **장소**를 넣는다(2026-08-03 사용자 요청) — 밖에서 하는 일은
-  // 어디로 가야 하는지가 그 행에서 먼저 필요한 정보다. 표시는 짧은 라벨(자동완성으로 고른 이름) 우선,
-  // 없으면 입력한 주소. 잘릴 수 있으므로 전체 주소는 title로 남긴다.
-  // 판정 = location 보유 — sessionFields가 **외부 장소일 때만** 저장하므로 그 자체가 '외부 일정'이다.
-  const placeText = String(s.location_label || s.location || "").trim();
-  const placeLine = placeText
-    ? `<div class="mt-0.5 truncate text-xs text-muted" title="${esc(String(s.location || placeText))}">장소 <span class="text-fg">${esc(placeText)}</span></div>`
-    : "";
-  // 청구 줄(예상액·시간·항목·상태)은 왼쪽 정보 블록이 아니라 **일정 취소 버튼이 있는 오른쪽 영역**에 둔다
-  // (2026-08-03 사용자 요청). 왼쪽에 두면 담당자·메모와 섞여 '이 세션이 얼마인가'가 한눈에 안 들어왔다.
-  // 청구 결핍 사유(reasonLine)는 왼쪽에 남긴다 — 안내 문장이라 오른쪽에서 접히면 읽기 나쁘다.
-  const header = `
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            ${typeBadge}
-            <span class="font-medium tabular">${esc(formatYmdShort(s.session_date))}</span>
-            <span class="text-sm text-muted tabular">${timeLabel(s)}${dday}</span>
-          </div>
-          <div class="mt-0.5 space-y-0.5 text-xs text-muted">${sub}</div>
-          ${placeLine}
-          ${reasonLine}
-        </div>`;
-  // 비관리자: 단순 행(접기 없음).
-  if (!isAdmin) {
-    return `
-      <div class="row-link rounded-lg border border-border bg-surface p-3${s.status === "취소" ? " opacity-60" : ""}">
-        <div class="flex items-start justify-between gap-2">
-          ${header}
-          <div class="flex min-w-0 flex-col items-end gap-1">
-            <div class="flex shrink-0 items-center gap-1">${statusBadge}</div>
-            ${billLine}
-          </div>
-        </div>
-      </div>`;
-  }
-  // 편집 가능: 행 헤더 전체가 접기 토글. 오른쪽 끝 접기 버튼(chevron), 그 앞에 '일정 취소' 토글.
-  // (완료 토글은 개편 5단계에서 삭제 — 작업자들이 누르는 걸 자주 건너뛰어 완료 여부를 믿을 수 없었다.
-  //  끝났는지는 날짜, 청구했는지는 청구 기록이 말한다.)
-  // '일정 취소' 토글: 살아 있는 일정이면 '일정 취소'(확인 후 status=취소), 취소면 '일정 취소 해제'(→예정).
-  // 라벨이 그냥 '취소'였을 땐 모달 안에서 **닫기(X)와 헷갈렸다**(2026-07-20 사용자 지적) — 무엇을 취소하는지 목적어를 붙였다.
-  // 취소된 일정은 캘린더에서 삭제하지 않고 '(취소)' 제목으로 남는다(2026-07-15).
-  const cancelToggle = s.status === "취소"
-    ? `<form method="post" action="/sessions/${s.id}/status">
-            <input type="hidden" name="status" value="예정" />
-            <button class="btn-ghost btn-xs text-muted" type="submit">일정 취소 해제</button>
-          </form>`
-    : `<form method="post" action="/sessions/${s.id}/status" data-confirm="이 세션을 취소할까요? 구글 캘린더에는 '(취소)' 표시로 남습니다.">
-            <input type="hidden" name="status" value="취소" />
-            <button class="btn-ghost btn-xs text-danger" type="submit">일정 취소</button>
-          </form>`;
-  return `
-    <details id="sess-${s.id}" class="group overflow-hidden rounded-lg border border-border bg-surface${s.status === "취소" ? " opacity-60" : ""}">
-      <summary class="row-link flex cursor-pointer list-none items-start justify-between gap-2 p-3">
-        ${header}
-        <div class="flex min-w-0 flex-col items-end gap-1">
-          <span class="flex shrink-0 items-center gap-2">${cancelToggle}${statusBadge}${detailsChevron()}</span>
-          ${billLine}
-        </div>
-      </summary>
-      <div class="border-t border-border p-3">
-        <form id="del-sess-${s.id}" method="post" action="/sessions/${s.id}/delete" data-confirm="이 세션을 삭제할까요?" class="hidden"></form>
-        <form method="post" action="/sessions/${s.id}" data-session-form data-session-id="${s.id}" data-dirty-form>
-          ${sessionBookingFields(s, managers, rooms, "", "", optionsRef)}
-          <div class="mt-3 border-t border-border/50"></div>
-          ${dirtyActionRow({ deleteFormId: `del-sess-${s.id}`, deleteLabel: "삭제", saveLabel: "세션 저장" })}
-        </form>
-      </div>
-    </details>`;
+/** 세션을 펼친 프로젝트 화면 — 편집은 거기 하나뿐이다. */
+const sessionHref = (s) => esc(`/projects/${s.project_id}?tab=sessions&open=${s.id}#sess-${s.id}`);
+const placeOf = (s) => String(s.location_label || s.location || s.room_name || "").trim();
+
+/** 일정 탭 — 캘린더 · 다가오는 일정 · 지난 일정. */
+function scheduleTabs(active) {
+  const href = { calendar: "/sessions", upcoming: "/sessions?view=list", past: "/sessions?view=list&stab=past" };
+  return tabBar({
+    tabs: [{ key: "calendar", label: "캘린더" }, { key: "upcoming", label: "다가오는 일정" }, { key: "past", label: "지난 일정" }],
+    activeKey: active,
+    hrefFn: (k) => href[k],
+  });
 }
 
-/**
- * 전역 일정 목록용 — 한 프로젝트의 세션들을 한 카드(판)에 묶는다(프로젝트 목록과 통일감, 2026-07-04 사용자 요청).
- * 헤더 = 프로젝트 제목 + 아티스트·회사 링크(프로젝트 목록 카드와 동일 톤), 본문 = 세션 행(showProject=false, 프로젝트는 헤더에).
- */
-function sessionProjectCard(sessions, { isAdmin = false, managers = [], rooms, optionsRef = "" } = {}) {
-  const p = sessions[0] || {};
-  const company = String(p.production_company || p.artist_company || "").trim();
-  const artist = String(p.artist || "").trim();
-  const meta = [artist, company].filter(Boolean).join(" · ");
-  return `
-    <div class="overflow-hidden rounded-xl border border-border/60 bg-surface">
-      <div class="flex items-start justify-between gap-3 px-4 py-3">
-        <div class="min-w-0">
-          <div class="truncate font-semibold">${esc(p.project_title || "(제목 없음)")}</div>
-          ${meta ? `<div class="mt-0.5 truncate text-sm text-fg/80">${esc(meta)}</div>` : ""}
-        </div>
-        <span class="shrink-0 pl-2 text-sm text-muted">세션 ${sessions.length}</span>
-      </div>
-      <div class="space-y-2 border-t border-border/40 p-3">
-        ${sessions.map((s) => sessionRow(s, { isAdmin, managers, rooms, showProject: false, optionsRef })).join("")}
-      </div>
-    </div>`;
+/** 일정 목록 — 날짜순 한 줄씩, 달이 바뀌면 달 제목. 누르면 그 세션이 펼쳐진 프로젝트가 열린다. */
+function scheduleList(rows) {
+  const year = todayYmd().slice(0, 4);
+  const months = [];
+  for (const s of rows) {
+    const ym = String(s.session_date || "").slice(0, 7);
+    if (!months.length || months[months.length - 1].ym !== ym) months.push({ ym, rows: [] });
+    months[months.length - 1].rows.push(s);
+  }
+  return months.map((m) => `
+    <section class="mt-8 first:mt-4">
+      <h2 class="border-b border-border px-2 pb-2 text-sm font-semibold">${m.ym.slice(0, 4) === year ? "" : `${Number(m.ym.slice(0, 4))}년 `}${Number(m.ym.slice(5))}월</h2>
+      ${m.rows.map((s) => {
+        const place = placeOf(s);
+        const canceled = s.status === "취소";
+        const dow = "일월화수목금토"[new Date(`${s.session_date}T00:00:00Z`).getUTCDay()];
+        return `
+      <a href="${sessionHref(s)}" class="sheet-row sheet-cells row-link${canceled ? " opacity-60" : ""}">
+        <span class="sheet-date tabular">${Number(s.session_date.slice(8))}일 ${dow}</span>
+        <span class="sheet-main"><span class="font-medium">${esc(s.project_title || "(제목 없음)")}</span>${s.artist && s.artist !== s.project_title ? ` <span class="text-muted">${esc(s.artist)}</span>` : ""}
+          <span class="block text-muted">${esc(s.session_type)} <span class="tabular">${timeLabel(s)}</span>${place ? ` · ${esc(place)}` : ""}</span></span>
+        <span class="sheet-who">${esc(s.engineer_names || s.engineer_name || "")}</span>
+        <span class="sheet-state text-muted">${canceled ? "취소" : ""}</span>
+      </a>`;
+      }).join("")}
+    </section>`).join("");
 }
 
 /** 캘린더 칩 점의 클래스 — 취소는 회색, 나머지(살아 있는 일정)는 파랑(개편 5단계 — 완료 색 구분 삭제).
@@ -491,7 +379,7 @@ function monthCalendar(ym, sessions, { canEdit = false, openId = null } = {}) {
             : "";
           // 구글 캘린더식 칩(2026-07-21 사용자 요청): 기본은 배경 없이 **색 점 + 글자**, 마우스 올리면 회색 하이라이트(hover:bg-muted/10).
           // data-session-card: app.js가 클릭 가로채 GET .../card 조각을 중앙 모달로(서베이 흐름 유지). 무JS 폴백=프로젝트 세션 탭 링크.
-          return `<a href="/projects/${s.project_id}?tab=sessions" data-session-card="/sessions/${s.id}/card"${openId && Number(openId) === Number(s.id) ? " data-auto-open" : ""} class="flex items-center gap-1.5 rounded px-1.5 py-0.5 text-[11px] leading-snug hover:bg-muted/10 sm:text-xs${s.status === "취소" ? " opacity-60" : ""}" title="${esc(s.session_type)} · ${esc(s.project_title || "")}${t ? " · " + t : ""}${span}"><span class="h-1.5 w-1.5 shrink-0 rounded-full ${calendarDotColor(s.status)}"></span><span class="min-w-0 truncate font-medium">${t ? `<span class="hidden font-normal text-muted sm:inline">${t} </span>` : ""}${label}</span></a>`;
+          return `<a href="${sessionHref(s)}" data-session-card="/sessions/${s.id}/card"${openId && Number(openId) === Number(s.id) ? " data-auto-open" : ""} class="flex items-center gap-1.5 rounded px-1.5 py-0.5 text-[11px] leading-snug hover:bg-muted/10 sm:text-xs${s.status === "취소" ? " opacity-60" : ""}" title="${esc(s.session_type)} · ${esc(s.project_title || "")}${t ? " · " + t : ""}${span}"><span class="h-1.5 w-1.5 shrink-0 rounded-full ${calendarDotColor(s.status)}"></span><span class="min-w-0 truncate font-medium">${t ? `<span class="hidden font-normal text-muted sm:inline">${t} </span>` : ""}${label}</span></a>`;
         })
         .join("");
       // 이웃 달 칸: 흐린 배경 + 흐린 날짜(구글식). 세션은 그대로 보여준다(넘친 일정도 눈에 띄게).
@@ -513,7 +401,7 @@ function monthCalendar(ym, sessions, { canEdit = false, openId = null } = {}) {
   // 세로 채움(2026-07-21 사용자 요청 '캘린더 아래 여백이 많다'): 요일 헤더와 날짜 격자를 **두 그리드로 분리**한다 —
   //   한 그리드에 `auto-rows-fr`를 걸면 요일 헤더 줄까지 같이 늘어나기 때문. 헤더 그리드는 auto 높이,
   //   날짜 그리드만 lg에서 `flex-1`(남는 높이 흡수)+`auto-rows-[minmax(104px,1fr)]`(주별 행이 균등 분배·104px 하한)로 채운다.
-  //   높이 기준 `calc(100vh-12.75rem)`: 격자 상단까지 실측 178px(≈11.1rem)+하단 여백 ≈1.5rem(REV_PANE_H와 같은 뷰포트-calc 패턴, 함정 #27 — 리터럴).
+  //   높이 기준 `calc(100vh-16.5rem)`: 격자 상단까지 실측 ≈15rem(탭 포함)+하단 여백 ≈1.5rem(REV_PANE_H와 같은 뷰포트-calc 패턴, 함정 #27 — 리터럴).
   //   lg 미만(모바일)은 flex·height 없이 자연 흐름 → 셀 min-h-[104px] 그대로(스크롤), 이전과 동일.
   const dowRow = dows
     .map((d, i) => `<div class="border-b border-r border-border py-1 text-center text-xs font-medium ${i === 0 ? "text-danger" : i === 6 ? "text-primary" : "text-muted"}">${d}</div>`)
@@ -527,7 +415,7 @@ function monthCalendar(ym, sessions, { canEdit = false, openId = null } = {}) {
       </div>
       <h2 class="font-display text-lg font-semibold">${y}년 ${mo}월</h2>
     </div>
-    <div class="-mx-4 border-t border-border sm:-mx-6 lg:flex lg:h-[calc(100vh-12.75rem)] lg:flex-col">
+    <div class="-mx-4 border-t border-border sm:-mx-6 lg:flex lg:h-[calc(100vh-16.5rem)] lg:flex-col">
       <div class="grid grid-cols-7 border-l border-border">
         ${dowRow}
       </div>
@@ -548,6 +436,8 @@ function sessionCardModal(s, { canEdit = false } = {}) {
   const engineers = listSessionEngineers(s.id);
   const title = [String(s.artist || "").trim(), String(s.production_company || s.artist_company || "").trim()].filter(Boolean).join(" · ") || s.project_title || "세션";
   const lines = [];
+  const place = placeOf(s);
+  if (place) lines.push(`<span class="text-fg" title="${esc(String(s.location || place))}">${esc(place)}</span>`);
   const bookerEng = [
     s.booker_name ? `예약 ${esc(s.booker_name)}` : "",
     engineers.length ? `엔지니어 ${engineers.map((e) => esc(e.name)).join(", ")}` : "",
@@ -555,9 +445,8 @@ function sessionCardModal(s, { canEdit = false } = {}) {
   if (bookerEng) lines.push(bookerEng);
   if (directors.length) lines.push(`디렉터 ${directors.map((d) => esc(personLabel(d.name, d.activity_name))).join(", ")}`);
   if (s.memo) lines.push(esc(s.memo));
-  const bill = s.billing
-    ? `${s.invoiced && s.billing.fixed ? `청구액 ${formatKRW(s.billing.amount)} · ` : ""}${s.billing.allDay ? "종일" : `${Math.floor(s.billing.minutes / 60)}시간 ${s.billing.minutes % 60}분`} · ${esc(s.billing.item.name)}`
-    : "";
+  const mins = s.all_day ? 0 : minutesBetween(s.start_time, s.end_time);
+  const bill = s.invoiced && s.billing && s.billing.fixed ? `청구액 ${formatKRW(s.billing.amount)}` : "";
   const statusBadge = s.status === "취소"
     ? `<span class="badge ${SESSION_STATUS_BADGE[s.status] || "bg-muted/10 text-muted"}">${esc(s.status)}</span>` : "";
   // 일정 취소/해제(편집자만) — 라벨에 목적어를 붙인 이유는 sessionRow 쪽 주석 참조(2026-07-20).
@@ -585,18 +474,18 @@ function sessionCardModal(s, { canEdit = false } = {}) {
               <span class="badge bg-bg text-muted">${esc(s.session_type)}</span>${statusBadge}
             </div>
             <div class="mt-1 truncate font-display text-base font-semibold">${esc(title)}</div>
-            <div class="mt-0.5 text-sm text-muted tabular">${esc(formatYmdShort(s.session_date))} · ${timeLabel(s)}</div>
+            <div class="mt-0.5 text-sm text-muted tabular">${esc(formatYmdShort(s.session_date))} · ${timeLabel(s)}${mins > 0 ? ` · ${durationKo(mins)}` : ""}</div>
           </div>
           <button type="button" class="btn-ghost btn-xs shrink-0" data-modal-close aria-label="닫기">✕</button>
         </div>
         ${lines.length ? `<div class="mt-2 space-y-0.5 text-sm text-muted">${lines.map((l) => `<div>${l}</div>`).join("")}</div>` : ""}
-        ${bill ? `<div class="mt-2 text-sm tabular ${s.invoiced && s.billing.fixed ? "text-success" : "text-muted"}">${bill}</div>` : ""}
+        ${bill ? `<div class="mt-2 text-sm text-muted tabular">${bill}</div>` : ""}
         <div class="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3">
-          <a href="/projects/${s.project_id}?tab=sessions" class="btn-ghost btn-sm">프로젝트로 ↗</a>
+          <a href="${sessionHref(s)}" class="btn-ghost btn-sm">열기</a>
           <span class="flex items-center gap-2">${cancelForm}</span>
         </div>
       </div>
     </div>`;
 }
 
-module.exports = { sessionBookerOptions, timeLabel, endDateOf, timeBox, roomSelect, externalPlaceField, engineerRow, sessionProjectCard, monthCalendar, sessionBookingFields, sessionCardModal, bookerOptions }; // sessionRow는 내부 전용. sessionBookingFields는 UI 상호작용 테스트(test/ui-interactions)가 세션 폼을 단독 마운트하는 용도로만 노출.
+module.exports = { sessionBookerOptions, timeLabel, endDateOf, timeBox, roomSelect, externalPlaceField, engineerRow, scheduleTabs, scheduleList, monthCalendar, sessionBookingFields, sessionCardModal, bookerOptions };

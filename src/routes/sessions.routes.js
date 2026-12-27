@@ -3,11 +3,8 @@
 const express = require("express");
 const { requireAuth, requireEditor, canEdit } = require("../auth");
 const {
-  listProjectManagers,
-  listRooms,
   getRoom,
-  upcomingSessions,
-  pastSessions,
+  listScheduleRows,
   sessionsForCalendar,
   getSessionCard,
   getProjectForUser,
@@ -25,12 +22,10 @@ const {
   houseEngineerEmails,
   listSessionDirectors,
   listSessionEngineers,
-  contactOptions,
-  partyOptions,
 } = require("../data");
 const { config } = require("../config");
-const { layout, pageHeader, esc, flashBanner, errorPage, emptyState, tabBar, searchBox, personLabel, personComboOptionsScript, personComboCompanyScript } = require("../views");
-const { sessionProjectCard, monthCalendar, sessionCardModal } = require("../views.sessions");
+const { layout, pageHeader, esc, flashBanner, errorPage, emptyState, personLabel } = require("../views");
+const { scheduleTabs, scheduleList, monthCalendar, sessionCardModal } = require("../views.sessions");
 const { safePath } = require("../lib/nav");
 const { todayYmd } = require("../lib/date");
 const { asyncHandler } = require("../lib/async");
@@ -187,69 +182,31 @@ function sessionConflictMessage(c, user) {
 router.get("/sessions", requireAuth, (req, res) => {
   const editable = canEdit(req.user);
   const view = req.query.view === "list" ? "list" : "calendar"; // 기본=캘린더(서베이, 2026-07-11 사용자 요청)
-  const viewTab = (v, label) =>
-    `<a href="/sessions?view=${v}" class="rounded-md px-3 py-1 text-sm ${view === v ? "bg-primary text-primary-fg" : "text-muted hover:text-fg"}">${label}</a>`;
-  const viewToggle = `<div class="ml-auto flex gap-0.5 rounded-lg border border-border p-0.5">${viewTab("list", "목록")}${viewTab("calendar", "캘린더")}</div>`;
-
+  const q = String(req.query.q || "").trim();
+  let tab = view === "calendar" ? "calendar" : ""; // 검색 결과는 어느 탭도 아니다(지난·다가오는 것을 함께 찾는다)
   let content;
   if (view === "calendar") {
     const ym = /^\d{4}-\d{2}$/.test(req.query.month || "") ? req.query.month : todayYmd().slice(0, 7);
     content = monthCalendar(ym, sessionsForCalendar(req.user, ym), { canEdit: editable, openId: Number(req.query.open) || null }); // 앞뒤 달 넘침 포함(구글식). 카드 래퍼 없이 — 그리드 라인으로 화면 끝까지(full)
   } else {
-    const managers = editable ? listProjectManagers() : [];
-    const rooms = editable ? listRooms({ bookableOnly: true }) : []; // 예약은 최상위 단위로만(하위 공간·Lounge 제외)
-    // 이름/프로젝트 검색(?q=): 조회된 목록을 프로젝트명·예약자·엔지니어·종류·메모로 필터(인메모리, 대소문자 무시).
-    const q = String(req.query.q || "").trim();
-    const ql = q.toLowerCase();
-    const matchesQ = (s) =>
-      !ql ||
-      [s.project_title, s.artist, s.artist_company, s.production_company, s.booker_name, s.engineer_name, s.session_type, s.memo]
-        .filter(Boolean).join(" ").toLowerCase().includes(ql);
-    const up = upcomingSessions(req.user, { limit: 50 }).filter(matchesQ);
-    const past = pastSessions(req.user, { limit: 20 }).filter(matchesQ);
-    // 접기 섹션 → 탭바(일정=다가오는 / 지난 세션). ?stab=upcoming(기본)/past, view=list·검색어 유지.
-    const stab = req.query.stab === "past" ? "past" : "upcoming";
-    const searchBoxHtml = searchBox({
-      action: "/sessions", q, placeholder: "프로젝트 · 예약 담당자 · 엔지니어 검색", label: "세션 검색",
-      suggestUrl: "/sessions/suggest",
-      hidden: `<input type="hidden" name="view" value="list" /><input type="hidden" name="stab" value="${esc(stab)}" />`,
-    });
-    const resultNote = q
-      ? `<div class="mb-3 text-sm text-muted">"${esc(q)}" 결과 ${up.length + past.length}건 · <a href="/sessions?view=list" class="text-primary hover:underline">전체 보기</a></div>`
-      : "";
-    const sessTabs = tabBar({
-      tabs: [
-        { key: "upcoming", label: `일정 ${up.length}` },
-        { key: "past", label: `지난 세션 ${past.length}` },
-      ],
-      activeKey: stab,
-      hrefFn: (k) => `/sessions?view=list&stab=${k}${q ? "&q=" + encodeURIComponent(q) : ""}`,
-    });
-    const activeSess = stab === "past" ? past : up;
-    // 프로젝트별로 묶어 카드(판) 분리 — 같은 프로젝트 세션은 한 판, 다른 프로젝트는 다른 판(프로젝트 목록과 통일감).
-    // 첫 등장 순서 유지 = 날짜순(가까운/최근 세션의 프로젝트가 위로).
-    const groups = [];
-    const gIdx = new Map();
-    for (const s of activeSess) {
-      if (!gIdx.has(s.project_id)) { gIdx.set(s.project_id, groups.length); groups.push([]); }
-      groups[gIdx.get(s.project_id)].push(s);
-    }
-    // 연락처·회사 옵션 JSON은 페이지당 1회(공유 스크립트) — 행마다 편집 폼이 전체 임베드하면 목록이 수 MB로 불음(2026-07-09~10 스케일 점검).
-    const optionsRef = editable && activeSess.length ? "pc-shared-contacts" : "";
-    const sharedOpts = optionsRef ? personComboOptionsScript(optionsRef, contactOptions()) + personComboCompanyScript("pc-company-shared", partyOptions({ role: "company" })) : "";
-    const listHtml = activeSess.length
-      ? `${sharedOpts}<div class="space-y-3">${groups.map((g) => sessionProjectCard(g, { isAdmin: editable, managers, rooms, optionsRef })).join("")}</div>`
-      : emptyState(
-          stab === "past" ? "지난 세션이 없습니다." : q ? "검색 결과가 없습니다." : "다가오는 세션이 없습니다. ‘+ 새로 만들기’로 예약하세요.",
-          { card: true }
-        );
-    content = `${searchBoxHtml}${resultNote}${sessTabs}${listHtml}`;
+    if (!q) tab = req.query.stab === "past" ? "past" : "upcoming";
+    const limit = Math.max(20, Math.min(parseInt(req.query.limit, 10) || 100, 10000));
+    const { rows, total } = listScheduleRows({ q, when: tab, limit });
+    const p = new URLSearchParams({ view: "list", ...(q ? { q } : tab === "past" ? { stab: "past" } : {}), limit: limit + 200 });
+    content = `
+      <form method="get" action="/sessions">
+        <input type="hidden" name="view" value="list" />
+        <input class="input" type="search" name="q" value="${esc(q)}" placeholder="검색" aria-label="프로젝트·아티스트·장소·담당자 검색" autocomplete="off" />
+      </form>
+      ${rows.length ? scheduleList(rows) : emptyState(q ? "검색 결과가 없습니다." : "일정이 없습니다.")}
+      ${total > rows.length ? `<div class="mt-4 text-center"><a class="btn-ghost btn-sm" href="/sessions?${esc(p.toString())}">더 보기 — ${rows.length} / ${total}</a></div>` : ""}`;
   }
 
   const body = `
     ${flashBanner(req.query)}
     ${editable ? calendarCheckBanner(calendarCheck.pending().length) : ""}
-    ${pageHeader({ title: "일정", action: viewToggle })}
+    ${pageHeader({ title: "일정" })}
+    ${scheduleTabs(tab)}
     ${content}`;
   res.send(layout({ title: "일정", user: req.user, current: "/sessions", body, wide: true })); // 목록·캘린더 모두 넓게(2026-07-16 레이아웃 통일)
 });
@@ -259,22 +216,6 @@ router.get("/sessions/:id/card", requireAuth, (req, res) => {
   const s = getSessionCard(req.user, Number(req.params.id));
   if (!s) return res.status(404).send('<div class="card m-4 text-sm text-muted">세션을 찾을 수 없습니다.</div>');
   res.send(sessionCardModal(s, { canEdit: canEdit(req.user) }));
-});
-
-// ── 검색 제안(typeahead JSON) — 다가오는+지난 세션에서 매칭 → 프로젝트 세션 탭으로 이동 ──
-router.get("/sessions/suggest", requireAuth, (req, res) => {
-  const ql = String(req.query.q || "").trim().toLowerCase();
-  if (!ql) return res.json([]);
-  const all = [...upcomingSessions(req.user, { limit: 100 }), ...pastSessions(req.user, { limit: 100 })];
-  const match = (s) =>
-    [s.project_title, s.artist, s.artist_company, s.production_company, s.booker_name, s.engineer_name, s.session_type, s.memo]
-      .filter(Boolean).join(" ").toLowerCase().includes(ql);
-  const rows = all.filter(match).slice(0, 8);
-  res.json(rows.map((s) => ({
-    label: s.project_title || s.session_type,
-    sub: [s.session_date, s.session_type, s.engineer_name].filter(Boolean).join(" · "),
-    href: `/projects/${s.project_id}?tab=sessions`,
-  })));
 });
 
 // ── 장소 주소 자동완성(JSON) — Google Places API(New) 백엔드 프록시 ──

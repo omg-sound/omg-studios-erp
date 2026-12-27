@@ -42,17 +42,17 @@ test("대기함·작성 화면: 옛 금액이 있어도 금액을 싣지 않는�
 });
 
 test("프로젝트 금액·세션 줄: 청구 전엔 0·금액 없음, 발행하면 정한 금액", () => {
-  const { sessionProjectCard } = require("../src/views.sessions");
+  const { sessionCardModal } = require("../src/views.sessions");
   const { pid, sid, tid } = seed("금액없음B");
   const proj = () => D.listProjects(CHIEF, {}).find((p) => p.id === pid);
   assert.equal(proj().task_total, 0, "미청구 작업 금액은 프로젝트 금액에 없다");
   assert.equal(proj().session_amount_total, 0, "미청구 세션 확정액도 없다");
-  assert.doesNotMatch(sessionProjectCard(D.listSessionsForProject(CHIEF, pid).rows, { isAdmin: false }), /청구액/, "세션 줄에 금액 없음");
+  assert.doesNotMatch(sessionCardModal(D.getSessionCard(CHIEF, sid)), /청구액/, "캘린더 창에 금액 없음");
 
   D.createInvoice(CHIEF, { payerId: PAYER, lines: [{ kind: "session", id: sid, amount: "300000" }, { kind: "task", id: tid, amount: "700000" }] });
   assert.equal(proj().task_total, 700000, "발행 때 정한 작업 금액");
   assert.equal(proj().session_amount_total, 300000, "발행 때 정한 세션 금액");
-  assert.match(sessionProjectCard(D.listSessionsForProject(CHIEF, pid).rows, { isAdmin: false }), /청구액 ₩300,000/);
+  assert.match(sessionCardModal(D.getSessionCard(CHIEF, sid)), /청구액 ₩300,000/);
 });
 
 test("금액을 미리 저장하던 경로는 없다(작업·세션 금액 즉시 저장 폐지)", () => {

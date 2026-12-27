@@ -27,7 +27,7 @@ function toItem(key, row) {
     return { label: row.invoice_number || row.title, sub: [row.client_name, row.tax_status].filter(Boolean).join(" · "), href: `/invoices/${row.id}` };
   }
   // sessions
-  return { label: row.project_title || row.session_type, sub: [row.session_date, row.session_type, row.engineer_name].filter(Boolean).join(" · "), href: `/projects/${row.project_id}?tab=sessions` };
+  return { label: row.project_title || row.session_type, sub: [row.session_date, row.session_type, row.engineer_name].filter(Boolean).join(" · "), href: `/projects/${row.project_id}?tab=sessions&open=${row.id}#sess-${row.id}` };
 }
 
 // 드롭다운 typeahead — 평면 [{cat,label,sub,href}](카테고리 있는 그룹만). app.js가 cat 바뀌는 곳에 헤더 삽입.
