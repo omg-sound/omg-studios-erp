@@ -49,7 +49,7 @@ test("연락처 2단: 목록/상세/편집 렌더 + 상한 없음", async (t) =>
     const { status, html } = await get("/contacts");
     assert.equal(status, 200);
     assert.match(html, /data-filter-list/, "이름 목록");
-    assert.match(html, /연락처를 선택하세요/, "오른쪽 안내");
+    assert.ok(!/선택하세요/.test(html), "안 고르면 오른쪽은 빈다");
     assert.match(html, /<div class="block[^"]*">/, "미선택: 왼쪽 항상 노출");
   });
 
@@ -82,8 +82,8 @@ test("연락처 2단: 목록/상세/편집 렌더 + 상한 없음", async (t) =>
     assert.match(html, /data-filter-list/, "왼쪽 목록 유지");
     assert.match(html, /data-dirty-form/, "편집 폼(dirty 저장)");
     assert.match(html, /name="family_name"/, "이름 필드");
-    assert.match(html, /소속 추가 \/ 이직/, "소속 이력 관리");
-    assert.match(html, /연락처 삭제/, "삭제는 편집 화면에");
+    assert.match(html, new RegExp(`action="/contacts/${target}/affiliations"`), "소속 이력 관리");
+    assert.match(html, new RegExp(`form="del-contact-${target}"`), "삭제는 편집 화면에");
   });
 
   await t.test("없는 id 편집 = 404", async () => {
@@ -108,6 +108,7 @@ test("연락처 2단: 목록/상세/편집 렌더 + 상한 없음", async (t) =>
   await t.test("좁은 화면 뒤로가기: 선택 있으면 lg:hidden '← 연락처', 목록만이면 없음", async () => {
     const sel = await get(`/contacts/${target}?tab=worker&q=외부인001`);
     assert.match(sel.html, /<a href="\/contacts\?tab=worker&amp;q=[^"]*" class="[^"]*lg:hidden[^"]*">← 연락처<\/a>/, "탭·검색어 보존한 목록으로");
+    assert.ok(!/← 연락처</.test((await get(`/contacts/${target}/edit`)).html), "편집에는 [← 취소] 하나만");
     const list = await get("/contacts?tab=worker");
     assert.ok(!/← 연락처/.test(list.html), "목록만 볼 땐 없음");
   });
@@ -147,7 +148,7 @@ test("연락처 2단: 목록/상세/편집 렌더 + 상한 없음", async (t) =>
     const { status, html } = await get(`/contacts/${target}/edit?return=${encodeURIComponent(ret)}`);
     assert.equal(status, 200);
     assert.ok(html.includes(`name="return" value="${retHtml}"`), "hidden return 보존");
-    assert.ok(html.includes(`href="${retHtml}" class="text-sm text-primary hover:underline" data-no-guard>← 취소`), "취소 링크도 return으로");
+    assert.ok(html.includes(`href="${retHtml}" class="mb-3 inline-block text-sm text-muted hover:text-fg" data-no-guard>← 취소`), "취소 링크도 return으로");
   });
 
   await t.test("return을 실어 저장하면 그 관계자 탭으로 복귀", async () => {
@@ -235,7 +236,7 @@ test("연락처 2단: 목록/상세/편집 렌더 + 상한 없음", async (t) =>
 
   await t.test("연락처 편집 폼: '소속' 한 칸 + 활동 형태 없음", async () => {
     const { html } = await get(`/contacts/${target}/edit`);
-    assert.match(html, /<label[^>]*>소속/, "'소속' 라벨");
+    assert.match(html, /<span>소속<\/span>/, "'소속' 라벨");
     assert.ok(!/>회사</.test(html), "옛 '회사' 라벨 없음");
     assert.ok(!/activity_form/.test(html), "활동 형태 필드 폐기");
   });
@@ -246,7 +247,7 @@ test("연락처 2단: 목록/상세/편집 렌더 + 상한 없음", async (t) =>
     // 아티스트명 — 옛 datalist('목록에서 선택') 제거
     assert.ok(!/contact-artist-clients/.test(html), "아티스트명 datalist 제거");
     assert.ok(!/목록에서 선택/.test(html), "'목록에서 선택' 안내 없음");
-    assert.match(html, /name="activity_name"[^>]*placeholder="예: 아티스트 활동명"/, "활동명 자유 입력 placeholder");
+    assert.match(html, /<input class="input" name="activity_name"/, "활동명 자유 입력");
     // 소속 그룹 — <select>가 아니라 groupCombo(검색 + 새 그룹 간이 등록)
     assert.ok(!/<select name="group_id"/.test(html), "옛 select 제거");
     assert.match(html, /data-group-combo/, "groupCombo 마커");

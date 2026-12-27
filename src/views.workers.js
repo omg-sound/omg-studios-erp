@@ -1,6 +1,7 @@
 "use strict";
 /** 외주 정산 화면 — 왼쪽 이름 목록 + 고른 작업자의 정산(docs/redesign/10-one-sheet.md §7-3). 골격은 contactPanes 공용. */
 const { esc, formatKRW, listGroup, detailsChevron, dateCombo, copyable, dirtyActionRow } = require("./views");
+const { fileRow } = require("./views.party");
 const { withholding33 } = require("./lib/tax");
 const { formatYmdShort, todayYmd } = require("./lib/date");
 
@@ -108,27 +109,6 @@ function payBox(worker, s) {
     </form>`;
 }
 
-/** 첨부 서류 한 종류(치프) — 보기·삭제 + 끌어 놓기·붙여넣기·파일 찾기. ok=false는 저장소에 파일이 없는 기록. */
-function fileRow(workerId, { key, label, file, ok }) {
-  return `
-    <div class="mt-3">
-      <div class="flex items-baseline justify-between gap-3 text-sm">
-        <span>${esc(label)}</span>
-        ${file ? `<span class="flex gap-3">
-          ${ok ? `<a href="/workers/${workerId}/files/${key}/view" target="_blank" rel="noopener" data-popup-view class="underline">보기</a>` : `<span class="text-danger">파일 없음</span>`}
-          <form method="post" action="/workers/${workerId}/files/${key}/delete" data-confirm="${esc(ok ? `${label}을 삭제할까요?` : "파일이 없는 기록을 지울까요?")}"><button class="text-danger" type="submit">삭제</button></form></span>` : ""}
-      </div>
-      <form enctype="multipart/form-data" method="post" action="/workers/${workerId}/files/${key}" class="composer composer-flat mt-1.5 flex items-center gap-2">
-        <div class="relative min-w-0 flex-1" data-dropzone>
-          <input type="file" name="file" accept="image/png,image/jpeg,application/pdf" class="sr-only" aria-label="${esc(label)}" />
-          <div class="input flex cursor-pointer select-none items-center text-sm text-muted" data-dropzone-display tabindex="0" role="button" aria-label="${esc(label)} 붙여넣기(Ctrl+V)"><span class="truncate" data-dropzone-label>붙여넣기 Ctrl+V</span></div>
-        </div>
-        <button class="btn-ghost btn-sm shrink-0" type="button" data-dropzone-pick>찾기</button>
-        <noscript><button class="btn-ghost btn-sm" type="submit">업로드</button></noscript>
-      </form>
-    </div>`;
-}
-
 /** 정보 수정(치프) — 주민번호는 여기서만 푼다. id_number·account_number는 라우트가 복호화해 넘긴다. */
 function editBox(w, { files, fileErr, unpaidAmt }) {
   const field = (label, name, value, extra = "") => `<label class="block text-sm text-muted">${label}<input class="input mt-1" name="${name}" value="${esc(value || "")}" autocomplete="off" ${extra}/></label>`;
@@ -148,7 +128,7 @@ function editBox(w, { files, fileErr, unpaidAmt }) {
       <form id="worker-delete" method="post" action="/workers/${w.id}/delete" data-confirm="${esc(`${w.name} 작업자를 삭제할까요?${unpaidAmt > 0 ? ` 미지급 ${formatKRW(unpaidAmt)} 기록이 함께 사라집니다.` : ""}`)}"></form>
       <h3 class="mt-6 text-sm font-semibold">서류</h3>
       ${fileErr ? `<p class="mt-2 text-sm text-danger">${esc(fileErr)}</p>` : ""}
-      ${files.map((f) => fileRow(w.id, f)).join("")}
+      ${files.map((f) => fileRow(`/workers/${w.id}`, f)).join("")}
     </details>`;
 }
 

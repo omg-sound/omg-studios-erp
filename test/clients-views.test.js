@@ -27,7 +27,7 @@ test("clientReadView(company): 기본 정보·담당자·[편집], 읽기 전용
     editHref: "/clients/10/edit",
   });
   assert.match(html, /261-81-02922/, "사업자번호");
-  assert.match(html, /계산서 발행 이메일/, "계산서 이메일 라벨");
+  assert.match(html, /계산서 이메일/, "계산서 이메일 라벨");
   assert.match(html, /고영조/, "대표");
   assert.match(html, /김담당/, "담당자");
   assert.match(html, /아티스트A/, "소속 아티스트");
@@ -36,9 +36,11 @@ test("clientReadView(company): 기본 정보·담당자·[편집], 읽기 전용
   assert.doesNotMatch(html, /클라이언트/, "화면 문구에 '클라이언트' 없음");
 });
 
-test("clientReadView(company): 사업자등록증 없으면 경고 아이콘", () => {
-  const html = clientReadView(company, { owners: [], contacts: [], artists: [], bizLicenseOk: false, projects: [], invoices: [], editHref: "/clients/10/edit" });
-  assert.match(html, /사업자등록증 미등록/, "미등록 경고");
+test("clientReadView(company): 청구에 필요한 값이 비면 '없음'으로 남기고, 나머지 빈 값은 줄째 숨긴다", () => {
+  const html = clientReadView({ id: 10, kind: "company", name: "빈회사" }, { editHref: "/clients/10/edit" });
+  for (const label of ["사업자번호", "계산서 이메일", "사업자등록증"]) assert.match(html, new RegExp(`${label}</dt><dd><span class="text-warning">없음`), label);
+  assert.equal((html.match(/<dt>/g) || []).length, 3, "대표·주소·업태·종목·메모 줄은 없다");
+  assert.doesNotMatch(clientReadView(company, { bizLicenseOk: true, editHref: "/x" }), /없음/, "다 있으면 알림 없음");
 });
 
 test("clientReadView(group): 소속사·멤버·[편집]", () => {
@@ -57,7 +59,7 @@ test("clientReadView(group): 소속사·멤버·[편집]", () => {
 
 test("clientReadView: 빈 섹션(프로젝트·청구 0) 숨김", () => {
   const html = clientReadView(company, { owners: [], contacts: [], artists: [], bizLicenseOk: true, projects: [], invoices: [], editHref: "/clients/10/edit" });
-  assert.doesNotMatch(html, /청구 합계/, "청구 0이면 섹션 없음");
+  assert.doesNotMatch(html, /청구서|프로젝트/, "청구 0이면 섹션 없음");
 });
 
 test("clientEditPane(company): 편집 폼(data-dirty-form)+취소", () => {

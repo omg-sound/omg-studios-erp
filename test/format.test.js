@@ -107,9 +107,9 @@ test("표시 호출부: 감사 로그가 KST 시각으로 렌더된다", () => {
   assert.equal(kstDateTime("2026-07-20 02:00:00"), "2026-07-20 11:00");
 });
 
-test("표시 호출부: 업체·연락처 상세의 프로젝트 표도 KST", () => {
+test("표시 호출부: 업체·연락처 상세의 프로젝트 줄도 KST", () => {
   const fs = require("fs"); const path = require("path");
-  for (const f of ["views.clients.js", "views.contacts.js"]) {
+  for (const f of ["views.party.js"]) {
     const src = fs.readFileSync(path.join(__dirname, "..", "src", f), "utf8");
     assert.match(src, /kstYmd\((p|pr)\.created_at\)/, `${f}: 작성일 KST 변환`);
     assert.ok(!/created_at \|\| ""\)\.slice\(0, 10\)/.test(src), `${f}: 옛 UTC 절단 잔존 없음`);

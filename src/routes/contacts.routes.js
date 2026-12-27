@@ -1,7 +1,7 @@
 "use strict";
 
 const express = require("express");
-const { requireEditor } = require("../auth");
+const { requireEditor, canInvoice } = require("../auth");
 const {
   listContacts, peopleCounts,
   getParty,
@@ -14,7 +14,6 @@ const {
   ensureCompanyParty,
   syncCompanyAffiliation,
   setCurrentAffiliations,
-  endAffiliation,
   updateAffiliation,
   deleteAffiliation,
   listProjectsForParty,
@@ -27,13 +26,15 @@ const {
   listGroupsForPicker,
   setPartyGroup,
   groupOfParty,
+  orgsWithOwnerParty,
 } = require("../data");
 const people = require("../people");
 const { asyncHandler } = require("../lib/async");
 const { logAudit } = require("../lib/audit"); // 파괴적·재무 액션 기록(fail-safe)
 const { safePath } = require("../lib/nav"); // ?return= 복귀 경로 검증(open-redirect 차단, 공용)
-const { layout, pageHeader, esc, personName, flashBanner, emptyState, errorPage, dirtyActionRow, searchBox, companyCombo, groupCombo, dateCombo, detailsChevron } = require("../views");
-const { contactPanes, contactNameList, contactReadView, contactExtras, peopleTabs } = require("../views.contacts");
+const { layout, pageHeader, esc, personName, flashBanner, errorPage, dirtyActionRow, searchBox, companyCombo, groupCombo, dateCombo, detailsChevron } = require("../views");
+const { contactPanes, contactNameList, contactReadView, listNote, peopleTabs } = require("../views.contacts");
+const { fieldRow } = require("../views.party");
 
 const router = express.Router();
 
@@ -73,7 +74,7 @@ router.get("/suggest", (req, res) => {
 
 // ── 새 연락처 ──
 router.get("/new", (req, res) => {
-  res.send(layout({ title: "새 연락처", user: req.user, current: "/contacts", body: contactForm({}, false, null, false, listGroupsForPicker()) }));
+  res.send(layout({ title: "새 연락처", user: req.user, current: "/contacts", body: contactNewPage({}) }));
 });
 
 router.post("/", asyncHandler(async (req, res) => {
@@ -119,7 +120,7 @@ router.post("/", asyncHandler(async (req, res) => {
   } catch (e) {
     if (e.message !== "PARTY_NAME_REQUIRED") throw e; // 이름 누락만 폼 재렌더, 그 외(DB 오류 등)는 전역 핸들러(500+로깅)로
     if (req.get("X-Requested-With") === "fetch") return res.status(400).json({ ok: false, error: "이름을 입력하세요." });
-    res.send(layout({ title: "새 연락처", user: req.user, current: "/contacts", body: contactForm({ ...b, _err: "이름을 입력하세요." }, false, null, false, listGroupsForPicker()) }));
+    res.send(layout({ title: "새 연락처", user: req.user, current: "/contacts", body: contactNewPage({ ...b, _err: "이름을 입력하세요." }) }));
   }
 }));
 
@@ -182,7 +183,7 @@ router.post("/:id", asyncHandler(async (req, res) => {
     res.redirect(ret || `/contacts/${id}?flash=saved`);
   } catch (e) {
     if (e.message !== "PARTY_NAME_REQUIRED") throw e; // 이름 누락만 폼 재렌더, 그 외(DB 오류 등)는 전역 핸들러(500+로깅)로
-    res.send(layout({ title: "연락처 수정", user: req.user, current: "/contacts", body: contactForm({ ...c, ...b, _err: "이름을 입력하세요." }, true, linkedManager, false, listGroupsForPicker(), safePath(b.return)) }));
+    res.send(renderContacts(req, c, editPaneFor({ ...c, ...b, _err: "이름을 입력하세요." }, safePath(b.return))));
   }
 }));
 
@@ -207,7 +208,7 @@ router.post("/:id/delete", asyncHandler(async (req, res) => {
   res.redirect("/contacts?flash=deleted");
 }));
 
-// ── 소속 이력: 추가/이직 · 종료 · 삭제 ──
+// ── 소속 이력: 추가/이직 · 수정(종료일 포함) · 삭제 ──
 // 소속 이력 폼은 편집 패널(/contacts/:id/edit)에 있으므로 처리 후에도 **편집 화면에 머문다**(읽기 뷰로 튕기면 편집 흐름이 끊긴다).
 // 폼이 return(관계자 탭 등 외부 복귀 경로)을 실어왔으면 safePath 검증 후 그대로 이어붙여 백링크 체인을 보존한다.
 function editRedirect(id, body, flash) {
@@ -227,11 +228,6 @@ router.post("/:id/affiliations", (req, res) => {
     closeCurrent: b.closeCurrent === "1",
   });
   res.redirect(editRedirect(id, b, "added"));
-});
-
-router.post("/:id/affiliations/:aid/end", (req, res) => {
-  endAffiliation(Number(req.params.aid));
-  res.redirect(editRedirect(Number(req.params.id), req.body, "saved"));
 });
 
 // 소속 이력 행 수정(회사·직함·기간·메모). ended_on 비우면 현재 소속.
@@ -273,85 +269,48 @@ function emailLocked(party, manager) {
   return Boolean(party && party.user_id) || Boolean(manager && manager.user_id != null);
 }
 
-// ── 폼(추가/수정 공용) ──
+// ── 폼(추가/수정 공용) — 읽기 화면과 같은 순서·자리 ──
 // returnTo: 편집 진입 시 실어온 복귀 경로(safePath 검증된 값만) — 저장 시 그리로 돌아가기 위해 hidden으로 함께 제출.
-function contactForm(c = {}, isEdit = false, manager = null, embedded = false, groups = [], returnTo = null) {
-  const e = c._err || "";
-  const action = isEdit ? `/contacts/${c.id}` : "/contacts";
-  const cancelHref = isEdit ? (returnTo || `/contacts/${c.id}`) : "/contacts";
-  const isHouseEngineer = manager && manager.user_id != null;
+function contactForm(c = {}, { isEdit = false, manager = null, currentAffs = [], returnTo = null } = {}) {
+  const groups = listGroupsForPicker();
   const lockEmail = emailLocked(c, manager);
-  // (구 '현재 소속' 블록 제거 — 2026-07-04 구식 필드 전수 정리: 아래 '회사' companyCombo + '직책'이
-  //  syncCompanyAffiliation으로 첫 소속을 등록하므로 평면 select와 기능 중복. 무소속=회사 비움.)
-  const affBlock = "";
-  // 잠겼는데 안내가 없으면 "고쳤는데 저장이 안 된다"가 된다 — 담당자 연동이 없는 로그인 계정(대표)도 배너를 받는다.
-  const managerBanner = manager
-    ? `<div class="rounded-lg px-3 py-2 text-sm ${isHouseEngineer ? "bg-info/10 text-info" : "bg-neutral/10 text-fg"}">
-        ${isHouseEngineer
-          ? `<span class="badge badge-info">하우스 엔지니어</span> <strong>${esc(manager.name)}</strong> 연동 연락처 — 이메일은 로그인 계정이라 변경할 수 없습니다.`
-          : `<span class="badge badge-neutral">외주 작업자</span> <strong>${esc(manager.name)}</strong> 연동 연락처 — 전화·이메일이 양방향으로 동기화됩니다.`}
-      </div>`
-    : lockEmail
-      ? `<div class="rounded-lg bg-info/10 px-3 py-2 text-sm text-info">로그인 계정 연락처 — 이메일은 로그인에 쓰는 주소라 변경할 수 없습니다.</div>`
-      : "";
-  // embedded=상세 페이지에 인라인으로 들어갈 때 — 페이지 헤더(연락처 수정/상세 back) 생략(상단 이름 헤더가 이미 있음).
+  const input = (name, value, attrs = "") => `<input class="input" name="${name}" value="${esc(value || "")}" autocomplete="off" ${attrs}/>`;
+  const combo = { wrap: false };
+  const biz = Boolean(c.biz_no);
   return `
-    ${embedded ? "" : pageHeader({ title: isEdit ? "연락처 수정" : "새 연락처", back: { href: cancelHref, label: isEdit ? "연락처 상세" : "연락처" } })}
-    <form method="post" action="${action}" class="card space-y-4"${isEdit ? " data-dirty-form" : ""}>
+    <form method="post" action="${isEdit ? `/contacts/${c.id}` : "/contacts"}" class="composer composer-flat"${isEdit ? " data-dirty-form" : ""}>
       ${isEdit && returnTo ? `<input type="hidden" name="return" value="${esc(returnTo)}" />` : ""}
-      ${e ? `<p class="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">${esc(e)}</p>` : ""}
-      ${managerBanner}
-      <div class="rounded-lg border border-border bg-bg/40 p-3 space-y-3">
-        <div class="text-sm font-medium">이름</div>
-        <div class="grid gap-3 sm:grid-cols-3">
-          <div><label class="label mb-0">성<input class="input mt-1 block" name="family_name" value="${esc(c.family_name || "")}" placeholder="예: 김" /></label></div>
-          <div><label class="label mb-0">이름<input class="input mt-1 block" name="given_name" value="${esc(c.given_name || "")}" placeholder="예: 지훈" /></label></div>
-          <div><label class="label mb-0">호칭<input class="input mt-1 block" name="honorific" value="${esc(c.honorific || "")}" placeholder="예: 대표님 · 팀장님" /></label></div>
-        </div>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <div><label class="label mb-0">아티스트명<input class="input mt-1 block" name="activity_name" value="${esc(c.activity_name || "")}" placeholder="예: 아티스트 활동명" autocomplete="off" /></label>
+      ${c._err ? `<p class="mb-2 text-sm text-danger">${esc(c._err)}</p>` : ""}
+      ${fieldRow("이름", `<div class="grid grid-cols-[4rem_minmax(0,1fr)_minmax(0,1fr)] gap-2">
+          ${input("family_name", c.family_name, 'placeholder="성" aria-label="성" ')}
+          ${input("given_name", c.given_name, 'placeholder="이름" aria-label="이름" ')}
+          ${input("honorific", c.honorific, 'placeholder="호칭" aria-label="호칭" ')}
+        </div>`, combo)}
+      ${fieldRow("아티스트명", input("activity_name", c.activity_name))}
+      ${fieldRow("전화", input("phone", c.phone, 'placeholder="010-0000-0000" '))}
+      ${fieldRow("이메일", `${input("email", c.email, `type="email" ${lockEmail ? "readonly " : ""}`)}${lockEmail ? `<p class="mt-1 text-xs">로그인 계정이라 바꿀 수 없습니다</p>` : ""}`)}
+      ${fieldRow("소속", companyCombo("company", "", "소속사/레이블", "소속", { multi: true, selected: currentAffs.map((a) => ({ id: a.org_id, name: a.client_name })) }), combo)}
+      ${fieldRow("직책", input("job_title", c.job_title))}
+      ${fieldRow("부서", input("department", c.department))}
+      ${fieldRow("소속 그룹", groupCombo("group_id", c.group_id || "", (groups.find((g) => Number(g.id) === Number(c.group_id)) || {}).name || "", groups), combo)}
+      ${fieldRow("증빙", `<div class="flex flex-wrap items-center gap-2">
+          <div class="seg">
+            <label><input type="radio" name="tax_type" value="cash" ${biz ? "" : "checked"} data-tax-toggle /><span>현금영수증</span></label>
+            <label><input type="radio" name="tax_type" value="biz" ${biz ? "checked" : ""} data-tax-toggle /><span>계산서</span></label>
           </div>
-          <div><label class="label">소속 그룹</label>
-            ${groupCombo("group_id", c.group_id || "", (groups.find((g) => Number(g.id) === Number(c.group_id)) || {}).name || "", groups)}
-          </div>
-        </div>
-      </div>
-      <!-- 소속은 칩이 들어가 폭이 더 필요하다(2026-07-31): 1:1:1이면 칩 하나에 입력칸이 48px만 남아
-           placeholder도 안 보이고 둘째 소속을 어디에 치는지 알 수 없다(실측). 1.4:0.8:0.8이면 126px 확보.
-           min-w-0 = grid 항목 기본 min-width:auto가 칩 폭만큼 칸을 부풀려 옆 칸을 밀어내는 것 방지. -->
-      <div class="grid gap-3 sm:grid-cols-[1.4fr_0.8fr_0.8fr]">
-        <div class="min-w-0"><label class="label">소속</label>${companyCombo("company", "", "소속사/레이블", "소속", { multi: true, selected: (c._currentAffs || []).map(a => ({ id: a.org_id, name: a.client_name })) })}</div>
-        <div><label class="label mb-0">직책<input class="input mt-1 block" name="job_title" value="${esc(c.job_title || "")}" placeholder="예: 대표 · 팀장" /></label></div>
-        <div><label class="label mb-0">부서<input class="input mt-1 block" name="department" value="${esc(c.department || "")}" placeholder="예: A&R팀" /></label></div>
-      </div>
-      <div class="grid gap-3 sm:grid-cols-2">
-        <div><label class="label mb-0">전화<input class="input mt-1 block" name="phone" autocomplete="off" value="${esc(c.phone || "")}" placeholder="010-0000-0000" /></label></div>
-        <div>
-          <label class="label mb-0">이메일${isHouseEngineer ? ` <span class="font-normal text-muted">(로그인 계정)</span>` : ""}<input class="input mt-1 block${lockEmail ? " opacity-60 cursor-not-allowed" : ""}" type="email" name="email" value="${esc(c.email || "")}"${lockEmail ? ' readonly aria-readonly="true"' : ""} /></label>
-          ${isHouseEngineer ? `<p class="mt-0.5 text-xs text-muted">하우스 엔지니어 로그인 계정 이메일이라 변경 불가합니다.</p>` : ""}
-        </div>
-      </div>
-      <div class="mt-4 rounded-lg border border-border bg-bg/40 p-3">
-        <label class="label mb-2">세무 증빙 (청구용)</label>
-        <div class="flex gap-4 mb-3">
-          <label class="flex items-center gap-2 text-sm"><input type="radio" name="tax_type" value="cash" ${!c.biz_no ? "checked" : ""} data-tax-toggle> 현금영수증 (개인)</label>
-          <label class="flex items-center gap-2 text-sm"><input type="radio" name="tax_type" value="biz" ${c.biz_no ? "checked" : ""} data-tax-toggle> 세금계산서 (개인 사업자)</label>
-        </div>
-        <div data-tax-wrap="cash" class="${c.biz_no ? 'hidden' : ''}">
-          <label class="label mb-0">현금영수증 발급번호<input class="input mt-1 block" name="cash_receipt_no" autocomplete="off" value="${esc(c.cash_receipt_no || "")}" placeholder="예: 010-0000-0000" /></label>
-        </div>
-        <div data-tax-wrap="biz" class="${!c.biz_no ? 'hidden' : ''}">
-          <label class="label mb-0">사업자등록번호<input class="input mt-1 block" name="biz_no" autocomplete="off" value="${esc(c.biz_no || "")}" placeholder="예: 000-00-00000" /></label>
-          <p class="mt-1 text-xs text-muted">세금계산서를 발급받을 개인 사업자의 사업자 번호를 입력하세요.</p>
-        </div>
-      </div>
-      <div><label class="label mb-0">메모<textarea class="input mt-1 block" name="memo" rows="2">${esc(c.memo || "")}</textarea></label></div>
-      ${affBlock}
-      ${isEdit
-        ? dirtyActionRow({ deleteFormId: `del-contact-${c.id}`, deleteLabel: "연락처 삭제" })
-        : dirtyActionRow({ cancelHref: cancelHref, saveLabel: "추가", dirty: false })}
+          <div data-tax-wrap="cash" class="min-w-[10rem] flex-1${biz ? " hidden" : ""}">${input("cash_receipt_no", c.cash_receipt_no, 'placeholder="010-0000-0000" aria-label="현금영수증 번호" ')}</div>
+          <div data-tax-wrap="biz" class="min-w-[10rem] flex-1${biz ? "" : " hidden"}">${input("biz_no", c.biz_no, 'placeholder="000-00-00000" aria-label="사업자번호" ')}</div>
+        </div>`, combo)}
+      ${fieldRow("메모", `<textarea class="input" name="memo" rows="2">${esc(c.memo || "")}</textarea>`)}
+      <div class="mt-3">${isEdit ? dirtyActionRow({ deleteFormId: `del-contact-${c.id}` }) : dirtyActionRow({ cancelHref: "/contacts", saveLabel: "추가", dirty: false })}</div>
     </form>
     ${isEdit ? `<form id="del-contact-${c.id}" method="post" action="/contacts/${c.id}/delete" data-confirm="${esc(c.name)} 연락처를 삭제할까요? 소속 이력도 함께 삭제됩니다." class="hidden"></form>` : ""}`;
+}
+
+/** 새 연락처 화면. */
+function contactNewPage(c) {
+  return `${pageHeader({ title: "새 연락처", back: { href: "/contacts", label: "연락처" } })}
+    ${contactForm(c)}`;
 }
 
 /**
@@ -380,19 +339,11 @@ function renderContacts(req, sel, rightHtml) {
   const list = rows.length
     ? contactNameList({ rows, selectedId: sel ? sel.id : null, hrefFn: (c) => `/contacts/${c.id}${keep}`, scrollKey: `contacts:${tab}` })
     : q
-      ? emptyState(`"${esc(q)}" 검색 결과가 없습니다.`, { card: true, icon: "clients" })
-      : tab === "staff"
-        ? emptyState("녹음실 스태프가 없습니다. 환경설정 > 담당자에서 계정을 추가하면 자동 등록됩니다.", { card: true, icon: "clients" })
-        : tab === "worker"
-          ? emptyState("외주 작업자가 없습니다. 청구 › 외주 정산에서 추가하면 자동 등록됩니다.", { card: true, icon: "clients" })
-          : tab === "artist"
-            ? emptyState("아티스트가 없습니다.", { card: true, icon: "clients", cta: { href: "/contacts/new", label: "+ 새 연락처" } })
-            : tab === "associate"
-              ? emptyState("관계자가 없습니다.", { card: true, icon: "clients", cta: { href: "/contacts/new", label: "+ 새 연락처" } })
-              : emptyState("등록된 연락처가 없습니다.", { card: true, icon: "clients", cta: { href: "/contacts/new", label: "+ 새 연락처" } });
+      ? listNote(`"${esc(q)}" 검색 결과가 없습니다.`)
+      : listNote("없음");
 
   const left = `${searchBar}${resultNote}${list}`;
-  const right = rightHtml || (sel ? readPaneFor(sel) : emptyState("연락처를 선택하세요.", { card: true, icon: "clients" }));
+  const right = rightHtml || (sel ? readPaneFor(sel, req.user) : "");
 
   // 백링크 규약(CLAUDE.md): 청구·프로젝트·클라이언트에서 ?return=(내부 절대경로)로 들어오면 그 화면으로 복귀.
   // 목록 행 링크의 return은 2단이라 불필요해졌지만, **외부 유입 return은 유지**한다(스펙 '제거·정리' 표).
@@ -410,100 +361,73 @@ function renderContacts(req, sel, rightHtml) {
     ${flashBanner(req.query)}
     ${pageHeader({ title: "연락처", back, action: `<a href="/contacts/new" class="btn-primary">+ 새 연락처</a>` })}
     ${tabs}
-    ${contactPanes({ left, right, hasSelection: !!sel, backHref: `/contacts${keep}`, backLabel: "연락처" })}`;
+    ${contactPanes({ left, right, hasSelection: !!sel, backHref: rightHtml ? "" : `/contacts${keep}`, backLabel: "연락처" })}`;
   return layout({ title: sel ? sel.name : "연락처", user: req.user, current: "/contacts", body, wide: true, recent: sel ? { cat: "연락처", label: sel.name, href: `/contacts/${sel.id}` } : null });
 }
 
-/** 읽기 패널 — 상세 데이터 조회 + 연동 정보(파생·contactExtras 공용) 조립. */
-function readPaneFor(c) {
-  const affs = listAffiliations(c.id);
-  const projects = listProjectsForParty(c.id);
-  const sessions = listSessionsForParty(c.id);
-  const invoices = listInvoicesForParty(c.id); // 이 사람이 청구처인 청구서(개인 현금영수증 결제 확인)
-  const group = c.group_id ? groupOfParty(c.id) : null; // 소속 그룹(개인 아티스트) — group_id 없으면 조회 자체를 건너뜀
-  return contactReadView(c, { affs, group, projects, sessions, invoices, editHref: `/contacts/${c.id}/edit`, extras: contactExtras(c) });
+/** 읽기 패널 — 상세 데이터 조회. 정산 링크는 볼 수 있는 사람(치프·대표)에게만. */
+function readPaneFor(c, user) {
+  const manager = getManagerByPartyId(c.id);
+  return contactReadView(c, {
+    affs: listAffiliations(c.id),
+    group: c.group_id ? groupOfParty(c.id) : null,
+    projects: listProjectsForParty(c.id),
+    sessions: listSessionsForParty(c.id),
+    invoices: listInvoicesForParty(c.id), // 이 사람이 청구처인 청구서(개인 현금영수증 결제 확인)
+    ownedOrgs: orgsWithOwnerParty(c.id),
+    workerHref: manager && manager.user_id == null && canInvoice(user) ? `/workers/${manager.id}` : "",
+    editHref: `/contacts/${c.id}/edit`,
+  });
 }
 
-/** 편집 패널 — 폼 + 소속 이력 인라인 편집 + 소속 추가/이직 + 삭제(옛 '상세 정보' 탭 내용을 그대로 이동). */
+/** 소속 이력 칸(추가·수정 공용) — 소속·직함·기간. */
+function affFields(a = {}, { ended = false } = {}) {
+  const combo = { wrap: false };
+  return `${fieldRow("소속", companyCombo("affiliation_company", a.client_name || "", "소속사/레이블", "소속"), combo)}
+    ${fieldRow("직함", `<input class="input" name="title" value="${esc(a.title || "")}" autocomplete="off" />`)}
+    ${fieldRow("시작일", dateCombo("started_on", a.started_on || "", { label: "시작일", inputCls: "input w-full" }), combo)}
+    ${ended ? fieldRow("종료일", dateCombo("ended_on", a.ended_on || "", { label: "종료일", inputCls: "input w-full" }), combo) : ""}`;
+}
+
+/** 편집 패널 — 폼 + 소속 이력(줄을 누르면 그 자리에서 고친다) + [+ 소속]. */
 function editPaneFor(c, returnTo = null) {
   const affs = listAffiliations(c.id);
-  const linkedManager = getManagerByPartyId(c.id);
-  const currentAffs = affs.filter((a) => !a.ended_on);
   // 취소 = 저장하지 않고 읽기 뷰(또는 return 경로)로. data-no-guard + app.js가 bypass도 세워 beforeunload까지 통과(함정 #24).
-  const cancelHref = returnTo || `/contacts/${c.id}`;
-  const cancel = `<a href="${esc(cancelHref)}" class="text-sm text-primary hover:underline" data-no-guard>← 취소</a>`;
+  const cancel = `<a href="${esc(returnTo || `/contacts/${c.id}`)}" class="mb-3 inline-block text-sm text-muted hover:text-fg" data-no-guard>← 취소</a>`;
   // 소속 이력 폼도 복귀 경로를 함께 실어보낸다 — 처리 후 편집 화면으로 돌아올 때 백링크 체인이 끊기지 않게.
   const retInput = returnTo ? `<input type="hidden" name="return" value="${esc(returnTo)}" />` : "";
-  const form = contactForm({ ...c, _currentAffs: currentAffs }, true, linkedManager, true, listGroupsForPicker(), returnTo);
-
-  const timeline = affs.length
-    ? `<div class="space-y-2">${affs
-        .map((a) => {
-          const isCurrent = !a.ended_on;
-          const badge = isCurrent ? `<span class="badge badge-success">현재</span>` : `<span class="badge badge-neutral">종료</span>`;
-          const company = a.client_name || "무소속";
-          const period = `${a.started_on ? esc(a.started_on) : "?"} ~ ${a.ended_on ? esc(a.ended_on) : "현재"}`;
-          // 각 소속 행을 펼치면(details) 회사·직함·기간·메모를 직접 수정(dirty 저장). 종료·삭제도 그 안에.
-          const editForm = `
-            <form method="post" action="/contacts/${c.id}/affiliations/${a.id}" class="mt-2 space-y-2 border-t border-border pt-2" data-dirty-form>
-              ${retInput}
-              <div class="grid gap-2 sm:grid-cols-2">
-                <div>
-                  <label class="label mb-0.5 text-xs">소속 회사 <span class="font-normal text-muted">(검색 · 비우면 무소속)</span></label>
-                  ${companyCombo("affiliation_company", a.client_name || "", "소속사/레이블", "회사")}
-                </div>
-                <div><label class="label mb-0 text-xs">직함<input class="input mt-0.5 block py-1.5 text-sm" name="title" value="${esc(a.title || "")}" placeholder="예: A&amp;R · 매니저" /></label></div>
-                <div><label class="label mb-0.5 text-xs">시작일</label>${dateCombo("started_on", a.started_on || "", { label: "시작일", inputCls: "input w-full py-1.5 text-sm" })}</div>
-                <div><label class="label mb-0.5 text-xs">종료일 <span class="font-normal text-muted">(비우면 현재)</span></label>${dateCombo("ended_on", a.ended_on || "", { label: "종료일", inputCls: "input w-full py-1.5 text-sm" })}</div>
-              </div>
-              <div><label class="label mb-0 text-xs">메모<input class="input mt-0.5 block py-1.5 text-sm" name="memo" value="${esc(a.memo || "")}" /></label></div>
-              <div class="flex items-center gap-2">
-                <button class="btn-primary btn-xs transition" type="submit" data-dirty-save>저장</button>
-                <span class="text-xs text-warning" data-dirty-hint hidden>저장되지 않은 변경사항</span>
-              </div>
-            </form>
-            <div class="mt-2 flex gap-1 border-t border-border pt-2">
-              ${isCurrent ? `<form method="post" action="/contacts/${c.id}/affiliations/${a.id}/end">${retInput}<button class="btn-ghost btn-xs" type="submit">종료 처리</button></form>` : ""}
-              <form method="post" action="/contacts/${c.id}/affiliations/${a.id}/delete" data-confirm="이 소속 이력을 삭제할까요?">${retInput}<button class="btn-ghost btn-xs text-danger" type="submit">삭제</button></form>
-            </div>`;
-          return `<div class="card">
-            <details class="group">
-              <summary class="flex cursor-pointer list-none items-start justify-between gap-3">
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2">${badge}<span class="font-semibold">${esc(company)}</span>${a.title ? `<span class="text-sm text-muted">${esc(a.title)}</span>` : ""}</div>
-                  <div class="mt-0.5 text-xs text-muted">${period}</div>
-                  ${a.memo ? `<div class="mt-1 text-sm">${esc(a.memo)}</div>` : ""}
-                </div>
-                <span class="shrink-0 text-xs text-muted hover:text-fg">${detailsChevron()}</span>
-              </summary>
-              ${editForm}
-            </details>
-          </div>`;
-        })
-        .join("")}</div>`
-    : emptyState("소속 이력이 없습니다.", { card: true });
-
-  const affForm = `
-    <form method="post" action="/contacts/${c.id}/affiliations" class="card mt-3 space-y-3">
-      ${retInput}
-      <div class="font-semibold">소속 추가 / 이직</div>
-      <div class="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label class="label">소속 회사 <span class="font-normal text-muted text-xs">(검색 · 목록 외 이름은 새 업체 등록)</span></label>
-          ${companyCombo("affiliation_company", "", "소속사/레이블", "회사")}
-        </div>
-        <div><label class="label mb-0">직함<input class="input mt-1 block" name="title" placeholder="예: A&amp;R · 매니저" /></label></div>
+  const history = affs.map((a) => `
+    <details class="group">
+      <summary class="row-link sheet-fold justify-between gap-3 !pl-2">
+        <span class="flex min-w-0 items-center gap-1 text-fg"><span class="truncate">${esc(a.client_name || "무소속")}${a.title ? ` <span class="text-muted">${esc(a.title)}</span>` : ""}</span> ${detailsChevron()}</span>
+        <span class="shrink-0 tabular">${esc(a.started_on || "")}–${esc(a.ended_on || "현재")}</span>
+      </summary>
+      <div class="px-2 pb-4 pt-2">
+        <form method="post" action="/contacts/${c.id}/affiliations/${a.id}" class="composer composer-flat" data-dirty-form>
+          ${retInput}
+          ${affFields(a, { ended: true })}
+          ${fieldRow("메모", `<input class="input" name="memo" value="${esc(a.memo || "")}" autocomplete="off" />`)}
+          <div class="mt-2">${dirtyActionRow({ deleteFormId: `del-aff-${a.id}` })}</div>
+        </form>
+        <form id="del-aff-${a.id}" method="post" action="/contacts/${c.id}/affiliations/${a.id}/delete" data-confirm="이 소속 이력을 삭제할까요?" class="hidden">${retInput}</form>
       </div>
-      <div><label class="label">시작일</label>${dateCombo("started_on", "", { label: "시작일", inputCls: "input w-full" })}</div>
-      <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="closeCurrent" value="1" checked /> 기존 현재 소속 종료(이직)</label>
-      <button class="btn-primary" type="submit">소속 추가</button>
-    </form>`;
+    </details>`).join("");
 
-  return `<div class="mb-3">${cancel}</div>
-    ${form}
-    <h2 class="mb-2 mt-6 font-display text-lg font-semibold text-fg">소속 이력</h2>
-    ${timeline}
-    ${affForm}`;
+  return `${cancel}
+    ${contactForm(c, { isEdit: true, manager: getManagerByPartyId(c.id), currentAffs: affs.filter((a) => !a.ended_on), returnTo })}
+    <h3 class="mt-8 border-b border-border pb-2 text-sm font-semibold">소속 이력</h3>
+    ${history}
+    <details class="mt-3">
+      <summary class="btn-ghost btn-sm inline-flex cursor-pointer list-none">+ 소속</summary>
+      <form method="post" action="/contacts/${c.id}/affiliations" class="composer composer-flat mt-3">
+        ${retInput}
+        ${affFields()}
+        <div class="mt-2 flex items-center justify-between gap-3">
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="closeCurrent" value="1" checked /> 지금 소속은 종료</label>
+          <button class="btn-primary" type="submit">추가</button>
+        </div>
+      </form>
+    </details>`;
 }
 
 module.exports = router;

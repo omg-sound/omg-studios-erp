@@ -1,8 +1,8 @@
 "use strict";
 // 연락처 전용 뷰(2026-07-17 마스터-디테일 전환) — 왼쪽 이름 목록 + 오른쪽 읽기/편집 패널.
 // 옛 표(contactTable)는 소비처가 0이 되어 제거됨 — 연락처는 '비교'가 아니라 '찾기' 화면이라 열 폭 튜닝이 계속 실패했다(설계 문서 참조).
-const { esc, personName, listGroup, copyable, dataTable, tabBar } = require("./views");
-const { kstYmd } = require("./lib/date"); // DB는 UTC — 표시는 KST(2026-07-20)
+const { esc, personName, listGroup, copyable, tabBar } = require("./views");
+const { outLink, partyHead, facts, projectRows, sessionRows, invoiceRows } = require("./views.party");
 
 /**
  * 2단 골격. lg 이상 = [이름 목록 18rem | 상세]. 미만 = 한 단(선택 여부로 한쪽만).
@@ -97,156 +97,40 @@ function contactNameList({ rows, selectedId = null, hrefFn, keyFn = null, labelF
     </div>`;
 }
 
-/**
- * 읽기 뷰에서 **연락처 밖으로 나가는 링크**(회사·프로젝트·외주·환경설정)는 새 탭으로 연다(2026-07-17 사용자 요청).
- * 이유: 왼쪽 목록이 곧 작업 맥락인데, 같은 탭에서 프로젝트를 열면 그 화면의 백링크가 연락처가 아니라 프로젝트 목록이라
- * 보던 사람으로 돌아오기 번거롭다. 연락처 안에 머무는 링크([편집]·이름 목록)는 같은 탭 유지.
- */
-const OUT = ' target="_blank" rel="noopener"';
-
-/** 읽기 뷰 한 줄(라벨 + 값). 값은 이미 esc/copyable 처리된 HTML. */
-function readRow(label, valueHtml) {
-  return `<div class="border-t border-border/60 px-4 py-3 first:border-t-0">
-      <div class="text-xs text-muted">${esc(label)}</div>
-      <div class="mt-0.5 text-sm">${valueHtml}</div>
-    </div>`;
-}
+/** 이름 목록 자리의 한 줄 안내(검색 결과 없음 등). inner는 esc된 HTML. */
+function listNote(inner) { return `<p class="px-3 py-2 text-sm text-muted">${inner}</p>`; }
 
 /**
- * 읽기 뷰 — 탭 없이 한 화면 스크롤(2026-07-17 사용자 결정).
- * 순서: 헤더 → 연락 정보 → 소속(+이력) → 메모 → 참여 내역 → 연동 정보.
- * 편집은 별도 경로(editHref) — '상세=바로 편집'은 연락처에서만 '읽기 후 편집'으로 뒤집었다(클라이언트 상세는 그대로).
- * @param {string} [o.extras] 신뢰 HTML — esc 없이 그대로 삽입된다(호출부가 esc 책임). 사용자 입력을 그대로 흘려보내지 말 것.
+ * 읽기 화면 — 값이 있는 줄만, 그 아래 프로젝트·세션·청구서. 편집은 별도 경로(editHref).
+ * @param {object} o
+ * @param {object[]} [o.ownedOrgs] 대표를 맡은 업체
+ * @param {string} [o.workerHref] 외주 작업자면 정산 화면(볼 권한이 있을 때만 넘긴다)
  */
-function contactReadView(p, { affs = [], group = null, projects = [], sessions = [], invoices = [], editHref, extras = "" } = {}) {
+function contactReadView(p, { affs = [], group = null, projects = [], sessions = [], invoices = [], ownedOrgs = [], workerHref = "", editHref } = {}) {
   const { classifyParty } = require("./data"); // 지연 require(순환 회피)
-  const dash = '<span class="text-muted">—</span>';
-  const currentAffs = affs.filter((a) => !a.ended_on);
-  const badges = classifyParty(p, currentAffs[0]).map((t) => `<span class="badge ${t.cls}">${esc(t.label)}</span>`).join(" ");
-  const header = `<div class="mb-4 flex items-start justify-between gap-3">
-      <div class="min-w-0">
-        <h1 class="truncate font-display text-2xl font-semibold text-fg">${esc(personName(p))}</h1>
-        ${badges ? `<div class="mt-1 flex flex-wrap gap-1">${badges}</div>` : ""}
-      </div>
-      <a href="${esc(editHref)}" class="btn-ghost btn-sm shrink-0">편집</a>
-    </div>`;
-
-    const contact = `<div class="card p-0">
-      ${readRow("전화", p.phone ? copyable(p.phone) : dash)}
-      ${readRow("이메일", p.email ? copyable(p.email) : dash)}
-      ${p.biz_no ? readRow("사업자등록번호", copyable(p.biz_no)) : ""}
-      ${p.cash_receipt_no ? readRow("현금영수증 정보", copyable(p.cash_receipt_no)) : ""}
-    </div>`;
-
-  const orgLine = currentAffs.length
-    ? currentAffs.map(a => a.client_id ? `<a href="/clients/${a.client_id}"${OUT} class="text-primary hover:underline">${esc(a.client_name || "")} ↗</a>` : dash).join(" / ")
-    : dash;
-  const timeline = affs.length
-    ? `<div class="divide-y divide-border/60">${affs.map((a) => `
-        <div class="flex items-center justify-between gap-3 px-4 py-2 text-sm">
-          <div class="min-w-0">
-            <span class="badge ${a.ended_on ? "badge-neutral" : "badge-success"}">${a.ended_on ? "종료" : "현재"}</span>
-            <span class="font-medium">${esc(a.client_name || "무소속")}</span>
-            ${a.title ? `<span class="text-muted">${esc(a.title)}</span>` : ""}
-          </div>
-          <span class="shrink-0 text-xs text-muted">${esc(a.started_on || "?")} ~ ${esc(a.ended_on || "현재")}</span>
-        </div>`).join("")}</div>`
-    : "";
-  // 소속 그룹(개인 아티스트 → 그룹) — 편집 폼엔 groupCombo가 있는데 읽기 뷰에만 빠져 있었다(2026-07-20 사용자 리포트).
-  // 그룹 상세(업체·그룹)에는 '멤버'가 보이는데 그 멤버의 연락처엔 그룹이 안 보이던 비대칭. 값이 있을 때만 렌더(부서와 같은 규칙).
-  const groupLine = group
-    ? `<a href="/clients/${group.id}"${OUT} class="text-primary hover:underline">${esc(group.activity_name || group.name || "")} ↗</a>`
-    : "";
-  const org = `<div class="card p-0">
-      ${readRow("회사", orgLine)}
-      ${groupLine ? readRow("소속 그룹", groupLine) : ""}
-      ${readRow("직책", p.job_title ? esc(p.job_title) : dash)}
-      ${p.department ? readRow("부서", esc(p.department)) : ""}
-      ${timeline ? `<div class="border-t border-border/60 pt-2"><div class="px-4 text-xs text-muted">소속 이력</div>${timeline}</div>` : ""}
-    </div>`;
-
-  const memo = p.memo ? `<div class="card"><div class="text-xs text-muted">메모</div><div class="mt-0.5 whitespace-pre-wrap text-sm">${esc(p.memo)}</div></div>` : "";
-
-  // 참여 내역 — 2026-07-17 만든 표를 그대로 재사용(열 순서·작성일 표기는 프로젝트 목록과 통일).
-  // **참여가 0이면 그 섹션(헤딩·빈 안내)을 통째로 숨긴다**(2026-07-17 사용자 요청, 세션→프로젝트 순으로 확장):
-  // 관계자·연락처 대다수가 프로젝트·세션 참여가 없어 '0 + 빈 안내'가 매번 자리만 차지했다. 둘 다 0이면 참여 내역 영역 자체가 없다.
-  const projectTable = !projects.length
-    ? ""
-    : dataTable(
-        [
-          { label: "아티스트", w: "w-[10rem]", hide: "sm", mCard: "tl" },
-          { label: "제작사", w: "w-[10rem]", hide: "lg", mobileHide: true },
-          { label: "프로젝트", primary: true, mCard: "bl" },
-          { label: "작성일", w: "w-[6.5rem]", nowrap: true, mCard: "tr" },
-        ],
-        projects.map((pr) => {
-          const link = (inner, cls = "") => `<a href="/projects/${pr.id}"${OUT} class="dt-link ${cls}">${inner}</a>`;
-          const company = pr.production_company || pr.artist_company || "";
-          return { cells: [
-            pr.artist ? link(esc(pr.artist), "font-medium") : dash,
-            company ? link(esc(company), "text-muted") : dash,
-            link(esc(pr.title), "font-medium"),
-            link(esc(kstYmd(pr.created_at)), "text-muted"),
-          ] };
-        })
-      );
-  const sessionTable = !sessions.length
-    ? ""
-    : dataTable(
-        [
-          { label: "날짜", w: "w-[7rem]", nowrap: true, mCard: "tl" },
-          { label: "시간", w: "w-[7.5rem]", hide: "md", nowrap: true, mobileHide: true },
-          { label: "종류", w: "w-[6rem]", hide: "sm", mCard: "tr" },
-          { label: "프로젝트", primary: true, mCard: "bl" },
-          { label: "상태", w: "w-[5rem]", mCard: "br" },
-        ],
-        sessions.map((s) => {
-          const link = (inner, cls = "") => `<a href="/projects/${s.project_id}?tab=sessions"${OUT} class="dt-link ${cls}">${inner}</a>`;
-          const time = s.all_day ? "종일" : s.start_time ? `${s.start_time}${s.end_time ? `–${s.end_time}` : ""}` : "";
-          return { cells: [
-            link(esc(s.session_date), "font-medium"),
-            time ? link(esc(time), "text-muted") : dash,
-            link(esc(s.session_type), "text-muted"),
-            link(esc(s.project_title || ""), "font-medium"),
-            link(esc(s.status), "text-muted"),
-          ] };
-        })
-      );
-
-  const section = (label, count, table) =>
-    table ? `<h2 class="mb-2 mt-6 font-display text-lg font-semibold text-fg">${label} ${count}</h2>${table}` : "";
-  const activity = `${section("프로젝트", projects.length, projectTable)}${section("세션", sessions.length, sessionTable)}`;
-
-  // 청구·결제 — 이 사람이 청구처(payer)인 청구서. 개인 현금영수증 결제를 여기서 확인(업체 상세와 동일 부품, 있을 때만).
-  const { clientBillingSection } = require("./views.clients"); // 지연 require(순환 회피)
-  const billing = invoices.length ? section("청구·결제", invoices.length, clientBillingSection(invoices)) : "";
-
-  return `${header}
-    <div class="space-y-3">${contact}${org}${memo}</div>
-    ${activity}
-    ${billing}
-    ${extras ? `<div class="mt-6 space-y-1 text-sm">${extras}</div>` : ""}`;
+  const current = affs.filter((a) => !a.ended_on);
+  const past = affs.filter((a) => a.ended_on);
+  const org = (a) => (a.client_id ? outLink(`/clients/${a.client_id}`, a.client_name || "") : "");
+  // 겸직이면 회사는 모두, 직함·부서는 한 번만(어느 회사 것인지 짝이 어긋난다).
+  const role = [p.job_title, p.department].filter(Boolean).join(" · ");
+  const orgLine = [current.map(org).filter(Boolean).join(", "), role ? `<span class="text-muted">${esc(role)}</span>` : ""].filter(Boolean).join(" ");
+  const owned = ownedOrgs.filter((o) => !current.some((a) => Number(a.client_id) === Number(o.id)));
+  return `${partyHead({ title: personName(p), roles: classifyParty(p, current[0]).map((t) => t.label), editHref })}
+    ${facts([
+      ["전화", copyable(p.phone)],
+      ["이메일", copyable(p.email)],
+      ["소속", orgLine],
+      ["대표 업체", owned.map((o) => outLink(`/clients/${o.id}`, o.name)).join(", ")],
+      ["소속 그룹", group ? outLink(`/clients/${group.id}`, group.activity_name || group.name || "") : ""],
+      ["이전 소속", past.map((a) => `<div>${org(a) || "무소속"}${a.title ? ` ${esc(a.title)}` : ""} <span class="tabular text-muted">${esc(a.started_on || "")}–${esc(a.ended_on)}</span></div>`).join("")],
+      ["사업자번호", copyable(p.biz_no)],
+      ["현금영수증", copyable(p.cash_receipt_no)],
+      ["외주 정산", workerHref ? outLink(workerHref, "정산 보기") : ""],
+      ["메모", p.memo ? `<span class="whitespace-pre-wrap">${esc(p.memo)}</span>` : ""],
+    ])}
+    ${projectRows(projects)}
+    ${sessionRows(sessions)}
+    ${invoiceRows(invoices)}`;
 }
 
-/**
- * 읽기 뷰 '연동 정보'(extras) 조립 — 아티스트명 · 대표 업체 · 담당자 연동 배지.
- * 연락처 메뉴와 관계자 탭이 같은 읽기 뷰를 쓰므로(설계 §4) 이 파생 정보도 한곳에서 만든다.
- * extras는 contactReadView에 **esc 없이** 삽입되므로 사용자 데이터(이름 등)의 esc는 이 함수 책임이다.
- * @param {object} p 사람 party
- */
-function contactExtras(p) {
-  const { orgsWithOwnerParty, getManagerByPartyId } = require("./data"); // 지연 require(순환 회피 — classifyParty와 동일 패턴)
-  const linkedManager = getManagerByPartyId(p.id);
-  const ownerClients = orgsWithOwnerParty(p.id);
-  return [
-    p.activity_name ? `<div><span class="text-muted">아티스트명</span> ${esc(p.activity_name)}</div>` : "",
-    ownerClients.length ? `<div><span class="text-muted">대표 업체</span> ${ownerClients.map((oc) => `<a href="/clients/${oc.id}"${OUT} class="text-primary hover:underline">${esc(oc.name)} ↗</a>`).join(", ")}</div>` : "",
-    linkedManager
-      ? `<div><span class="text-muted">담당자 연동</span> ${linkedManager.user_id != null
-          ? `<span class="badge badge-info">하우스 엔지니어</span> <a href="/settings?s=users"${OUT} class="text-primary hover:underline">${esc(linkedManager.name)} ↗</a>`
-          : `<span class="badge badge-neutral">외주 작업자</span> <a href="/workers/${linkedManager.id}"${OUT} class="text-primary hover:underline">${esc(linkedManager.name)} ↗</a>`}</div>`
-      : "",
-  ].filter(Boolean).join("");
-}
-
-module.exports = { contactPanes, contactNameList, contactReadView, contactExtras, peopleTabs };
+module.exports = { contactPanes, contactNameList, listNote, contactReadView, peopleTabs };

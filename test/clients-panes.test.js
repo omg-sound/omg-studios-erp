@@ -30,7 +30,7 @@ test("업체·그룹 2단: 목록/상세/편집", async (t) => {
     assert.match(html, /업체 \d+/, "업체 탭 개수");
     assert.match(html, /그룹 \d+/, "그룹 탭 개수");
     assert.match(html, /data-filter-list/, "이름 목록(마스터)");
-    assert.match(html, /업체·그룹을 선택하세요/, "빈 패널");
+    assert.ok(!/선택하세요/.test(html), "안 고르면 오른쪽은 빈다");
     assert.ok(!/<table class="dt"/.test(html), "표(dataTable) 없음");
   });
   // Task 4·5가 여기 아래에 서브테스트를 추가한다(companyId·groupId·personId·get·raw 재사용).
@@ -39,7 +39,7 @@ test("업체·그룹 2단: 목록/상세/편집", async (t) => {
     const { status, html } = await get(`/clients/${companyId}`);
     assert.equal(status, 200);
     assert.match(html, /111-11-11111/, "사업자번호");
-    assert.match(html, /계산서 발행 이메일/, "계산서 이메일 라벨");
+    assert.match(html, /계산서 이메일/, "계산서 이메일 라벨");
     assert.match(html, new RegExp(`href="/clients/${companyId}/edit"[^>]*>편집<`), "[편집] 링크");
     assert.ok(!/data-dirty-form/.test(html), "읽기 뷰엔 편집 폼 없음");
     assert.match(html, /data-filter-list/, "왼쪽 목록 유지");

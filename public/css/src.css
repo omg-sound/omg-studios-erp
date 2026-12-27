@@ -314,6 +314,17 @@ html[data-apple] {
   .composer .side-row dd {
     @apply whitespace-normal;
   }
+  /* 연락처·업체 상세 — 이름표 + 값(읽기) · 이름표 + 칸(편집). 두 화면에서 같은 자리에 온다. */
+  .fact-row {
+    @apply grid grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-x-3 border-b border-border py-2.5 text-sm text-muted sm:grid-cols-[7rem_minmax(0,1fr)];
+  }
+  .fact-row dd {
+    @apply min-w-0 text-fg;
+    overflow-wrap: anywhere;
+  }
+  .fact-field {
+    @apply items-center border-b-0 py-1.5;
+  }
   /* 둘 중 하나 고르기(세션/작업) */
   .seg {
     @apply inline-flex rounded-lg bg-elevated p-0.5 text-sm;
@@ -794,68 +805,6 @@ html[data-apple] {
     -webkit-user-select: none;
     user-select: none;
   }
-}
-
-/* ── 범용 정보 표(.dt) — 연락처·클라이언트 목록(넓은 화면에서 칸칸이 많은 정보, 2026-07-16). ──
-   table-layout:fixed(콜그룹 폭)이라 넘치면 셀이 … 로 잘림. 데스크톱=표, <640=카드(라벨줄). */
-.dt { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.dt thead th {
-  text-align: left; font-size: 0.75rem; font-weight: 600;
-  color: rgb(var(--color-muted)); padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid rgb(var(--color-border));
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.dt tbody td {
-  padding: 0.5rem 0.75rem; font-size: 0.875rem; vertical-align: middle;
-  border-bottom: 1px solid rgb(var(--color-border) / 0.6);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.dt tbody tr:last-child td { border-bottom: 0; }
-.dt tbody tr:hover { background: rgb(var(--color-primary) / 0.04); }
-.dt .dt-right { text-align: right; }
-/* 줄바꿈 허용 열(역할 배지 등) — …로 안 자르고 여러 배지를 다음 줄로 흘림. */
-.dt tbody td.dt-wrap { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.8; }
-/* 한 줄 유지하되 …로 자르지 않음(사업자번호 등 고정 포맷 — 잘리면 안 됨). 열 폭을 넉넉히 준 전제. */
-.dt tbody td.dt-nowrap { white-space: nowrap; overflow: visible; text-overflow: clip; }
-.dt-link { color: inherit; text-underline-offset: 3px; }
-.dt-link:hover { color: rgb(var(--color-primary)); text-decoration: underline; }
-.dt .badge { vertical-align: middle; }
-@media (max-width: 639.98px) {
-  .dt thead { display: none; }
-  .dt, .dt tbody, .dt tr, .dt td { display: block; width: 100%; }
-  /* 카드 사이 갭·개별 테두리 없이 **구분선 하나로 이어지는 목록**(2026-07-16 사용자 '갭 없애자' — 청구 목록과 통일). 흰 바탕·바깥 테두리는 표 래퍼(bg-surface)가 제공. */
-  .dt tbody tr {
-    border-bottom: 1px solid rgb(var(--color-border) / 0.6); padding: 0.75rem;
-  }
-  .dt tbody tr:last-child { border-bottom: 0; }
-  .dt tbody td {
-    border: 0; padding: 0.375rem 0; white-space: normal;
-    display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
-  }
-  .dt tbody td::before { content: attr(data-label); flex: none; color: rgb(var(--color-muted)); font-size: 0.75rem; font-weight: 500; }
-  .dt tbody td.dt-primary { display: block; }
-  .dt tbody td.dt-primary::before { content: none; }
-  .dt tbody td.dt-primary .dt-link { font-weight: 600; font-size: 0.9375rem; }
-  .dt tbody td.dt-m-hide { display: none; } /* 모바일 카드 요약 — 상세 없이 보이는 셀 축소(클라이언트 업체=이름·대표·사업자번호만) */
-  .dt-link { text-align: right; }
-
-  /* ── 2열 카드 모드(dt-mcard) — 업체명(좌상)·대표(우상) / 사업자번호(좌하)·이메일(우하). 라벨 없이 값만. ── */
-  .dt-mcard tbody tr {
-    /* 두 열 모두 minmax(0,_fr) → 긴 값(이메일)이 옆 열(업체명)을 밀지 않고 각자 …로 잘림. 업체명 열에 약간 우선. */
-    display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-    align-items: baseline; column-gap: 0.75rem; row-gap: 0.25rem;
-  }
-  .dt-mcard tbody td {
-    display: block; padding: 0.125rem 0; min-width: 0;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .dt-mcard tbody td::before { content: none; } /* 카드 모드는 라벨 없이 값만 */
-  .dt-mcard tbody td.dt-m-tl { grid-column: 1; grid-row: 1; }
-  .dt-mcard tbody td.dt-m-tr { grid-column: 2; grid-row: 1; text-align: right; }
-  .dt-mcard tbody td.dt-m-bl { grid-column: 1; grid-row: 2; }
-  .dt-mcard tbody td.dt-m-br { grid-column: 2; grid-row: 2; text-align: right; }
-  .dt-mcard tbody td.dt-m-tl .dt-link { text-align: left; font-weight: 600; font-size: 0.9375rem; }
-  .dt-mcard tbody td.dt-m-tr, .dt-mcard tbody td.dt-m-br { color: rgb(var(--color-muted)); font-size: 0.8125rem; }
 }
 
 @layer utilities {

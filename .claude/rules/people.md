@@ -1,7 +1,7 @@
 ---
 paths:
   - "src/routes/{contacts,clients,workers}.routes.js"
-  - "src/views.{contacts,clients,workers}.js"
+  - "src/views.{contacts,clients,workers,party}.js"
   - "src/data/{parties,people-links,client-files,worker-files,worker-summary}.js"
   - "src/{people,auth}.js"
   - "src/lib/{chosung,company-name,korean-name,attachments}.js"
@@ -16,7 +16,7 @@ paths:
 - **사람은 전부 연락처(`/contacts`), 업체·그룹만 `/clients`.** 사람 번호로 `/clients/:id`를 열면 연락처로 302, 조직 번호로 `/contacts/:id`는 404.
 - 화면에 **'클라이언트'라는 말을 쓰지 않는다**(업체·그룹, 청구 맥락은 '청구처') 🔒. 주소·코드 이름은 그대로 둔다.
 - 연락처 탭(전체·아티스트·관계자·외주·스태프)은 역할 필터라 겹치는 것이 정상.
-- 상세는 읽기 화면 + [편집]. 왼쪽 목록 유지, 연락처 밖으로 나가는 링크는 새 탭. 참여가 0인 구역은 제목까지 숨긴다.
+- 상세는 읽기 화면 + [편집], 조각은 `views.party.js`. 왼쪽 목록 유지, 연락처 밖으로 나가는 링크는 새 탭. **값이 있는 줄만** 그리고, 업체의 사업자번호·계산서 이메일·사업자등록증만 비면 '없음'으로 알린다.
 - `POST /clients`의 `type=artist`는 프로젝트 폼의 새 아티스트 창이 쓴다. 지우지 않는다.
 
 ## 이름

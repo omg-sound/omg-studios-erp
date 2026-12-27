@@ -9,7 +9,7 @@ const {
   listClients, getParty, listProjectsForParty,
   listInvoicesForParty, partyHasIssuedInvoice,
   listClientFiles, getClientFile, upsertClientFile, deleteClientFile,
-  setOrgContacts, setCompanyOwners, listCompanyOwners, listOrgContacts, listContacts, peopleCounts, resolvePersonByName,
+  setOrgContacts, setCompanyOwners, listCompanyOwners, listOrgContacts, peopleCounts, resolvePersonByName,
   listArtistsForAgency, artistPersonOptions,
   createCompany, createGroup, createPerson, updateParty, deleteParty,
   setPartyGroup, listGroupMembers,
@@ -21,9 +21,9 @@ const { logAudit } = require("../lib/audit"); // 파괴적·재무 액션 기록
 const { buildUpload, decodeName, detectMimeFromFile } = require("../lib/attachments"); // 첨부 보안 로직 공용(2026-07-09 통합)
 const { formatBizNo } = require("../lib/forms");
 const { safePath } = require("../lib/nav"); // ?return= 복귀 경로 검증(공용)
-const { layout, pageHeader, esc, personLabel, personName, flashBanner, emptyState, errorPage, searchBox, fileViewerPage } = require("../views");
-const { FILE_KINDS, fileKindLabel, clientFilesBlock, clientForm, clientReadView, clientEditPane } = require("../views.clients");
-const { contactPanes, contactNameList, peopleTabs } = require("../views.contacts");
+const { layout, pageHeader, esc, personLabel, flashBanner, errorPage, searchBox, fileViewerPage } = require("../views");
+const { FILE_KINDS, fileKindLabel, clientNewPage, clientReadView, clientEditPane } = require("../views.clients");
+const { contactPanes, contactNameList, listNote, peopleTabs } = require("../views.contacts");
 const { coreCompanyName, byCompanyName, splitCompanyName } = require("../lib/company-name");
 const { chosungMatcher } = require("../lib/chosung"); // 초성 검색 — 연락처·목록 행 data-cho와 같은 규칙
 
@@ -106,20 +106,18 @@ function renderClients(req, sel, rightHtml, backHref) {
   const list = rows.length
     ? contactNameList({ rows, selectedId: sel ? sel.id : null, hrefFn: (c) => `/clients/${c.id}${keep}`, keyFn: group === "company" ? (c) => coreCompanyName(c.name) : null, labelFn: group === "company" ? companyLabelHtml : null, scrollKey: `clients:${group}` })
     : q
-      ? emptyState(`"${esc(q)}" 검색 결과가 없습니다.`, { card: true, icon: "clients" })
-      : group === "group"
-        ? emptyState("등록된 그룹이 없습니다.", { card: true, icon: "clients", cta: { href: "/clients/new?type=group", label: "+ 새 그룹" } })
-        : emptyState("등록된 업체가 없습니다.", { card: true, icon: "clients", cta: { href: "/clients/new?type=company", label: "+ 새 업체" } });
+      ? listNote(`"${esc(q)}" 검색 결과가 없습니다.`)
+      : listNote("없음");
 
   const left = `${searchBar}${resultNote}${list}`;
-  const right = rightHtml || emptyState("업체·그룹을 선택하세요.", { card: true, icon: "clients" });
+  const right = rightHtml || "";
 
   const action = newClientMenuHtml();
   const body = `
     ${flashBanner(req.query)}
     ${pageHeader({ title: "연락처", action })}
     ${tabs}
-    ${contactPanes({ left, right, hasSelection: !!sel, backHref: backHref || `/clients${keep}`, backLabel: "업체·그룹" })}`;
+    ${contactPanes({ left, right, hasSelection: !!sel, backHref: backHref ?? `/clients${keep}`, backLabel: "업체·그룹" })}`;
   return layout({ title: sel ? sel.name : "업체·그룹", user: req.user, current: "/clients", body, wide: true, recent: sel ? { cat: "업체·그룹", label: sel.name, href: `/clients/${sel.id}` } : null });
 }
 
@@ -145,7 +143,7 @@ router.get("/new", (req, res) => {
   if (!type) return res.redirect("/clients"); // 유형 선택 페이지 폐기(드롭다운만) — 유형 없는 진입은 목록으로
   const typeLabel = type === "company" ? "업체" : "그룹";
   const companies = listClients({}).filter((x) => x.kind === "company");
-  res.send(layout({ title: `새 ${typeLabel}`, user: req.user, current: "/clients", body: clientForm({}, false, [], "", false, listContacts({}), companies, false, true, type) }));
+  res.send(layout({ title: `새 ${typeLabel}`, user: req.user, current: "/clients", body: clientNewPage({}, { type, companies }) }));
 });
 
 /**
@@ -179,7 +177,7 @@ router.post("/", (req, res) => {
   const name = String(b.party_name != null ? b.party_name : b.name || "").trim(); // 폼 필드=party_name(Chrome name= 자동완성 회피 — 함정 #19·#21)
   if (!name) {
     const companies = listClients({}).filter((x) => x.kind === "company");
-    return res.send(layout({ title: `새 ${typeLabel}`, user: req.user, current: "/clients", body: clientForm({ ...b, _err: "이름을 입력하세요." }, false, [], "", false, listContacts({}), companies, false, true, type) }));
+    return res.send(layout({ title: `새 ${typeLabel}`, user: req.user, current: "/clients", body: clientNewPage({ ...b, address: b.biz_address, _err: "이름을 입력하세요." }, { type: type === "company" ? "company" : "group", companies }) }));
   }
   let id;
   if (type === "group") {
@@ -255,7 +253,7 @@ router.get("/:id/edit", asyncHandler(async (req, res) => {
   if (c.kind === "person") return res.redirect(`/contacts/${c.id}/edit`);
   const returnTo = safePath(String(req.query.return || "")) || null;
   const fileErr = String(req.query.ferr || "").trim();
-  res.send(renderClients(req, c, editPaneForClient(c, returnTo, fileErr), `/clients/${c.id}`));
+  res.send(renderClients(req, c, editPaneForClient(c, returnTo, fileErr), ""));
 }));
 
 // 편집 패널 — 데이터 조회 + clientEditPane 조립(연락처 editPaneFor와 대칭).
@@ -264,23 +262,13 @@ function editPaneForClient(c, returnTo = null, fileErr = "") {
   const isCompany = c.kind === "company";
   const companies = listClients({}).filter((x) => x.kind === "company");
   if (!isCompany) { c.agency_id = currentAgencyId(c.id); c.agency_name = currentAgencyName(c.id); } // 소속사 콤보 기본값
-  // 크로스링크(대표자 연락처) — 현행 상세 crossRefBlock의 대표자 부분만 유지(연락처로 보기·소속 그룹은 조직엔 무의미).
-  const crossRefsHtml = (() => {
-    const owners = isCompany ? listCompanyOwners(c.id) : [];
-    if (!owners.length) return "";
-    const links = owners.map((o) => `<a href="/contacts/${o.id}" class="text-primary hover:underline">${esc(personName(o))} ↗</a>`).join(" · ");
-    return `<div><span class="text-muted">대표자 연락처</span> ${links}</div>`;
-  })();
   return clientEditPane(c, {
     files,
     fileErr,
-    contacts: listContacts({}),
     companies,
     members: c.kind === "group" ? listGroupMembers(c.id) : [],
     memberCandidates: c.kind === "group" ? artistPersonOptions().filter((a) => Number(a.group_id) !== c.id) : [],
-    crossRefsHtml,
     cancelHref: returnTo || `/clients/${c.id}`,
-    returnTo,
   });
 }
 
@@ -290,10 +278,8 @@ router.post("/:id", (req, res) => {
   if (!c) return res.status(404).send(errorPage({ code: 404, title: "업체·그룹을 찾을 수 없습니다", message: "삭제되었거나 주소가 잘못되었습니다.", user: req.user }));
   const b = req.body;
   const name = String(b.party_name != null ? b.party_name : b.name || "").trim(); // 폼 필드=party_name(Chrome name= 자동완성 회피 — 함정 #19·#21)
-  const typeLabel = c.kind === "group" ? "그룹" : "업체"; // 오류 재렌더용 표시 라벨(2026-07-17)
   if (!name) {
-    const files = listClientFiles(id);
-    return res.send(layout({ title: `${typeLabel} 수정`, user: req.user, current: "/clients", body: clientForm({ ...c, ...b, _err: "이름을 입력하세요." }, true, files, "", true, listContacts({}), listClients({}).filter((x) => x.kind === "company"), false, true) }));
+    return res.send(renderClients(req, c, editPaneForClient({ ...c, ...b, address: b.biz_address, _err: "이름을 입력하세요." }), ""));
   }
   // kind는 party 정체성이라 불변 — 폼 유형 고정, 현재 party.kind 기준으로 필드 갱신(updateParty가 분기).
   updateParty(id, {
@@ -493,8 +479,6 @@ async function readPaneForClient(c) {
 }
 
 // ── 헬퍼 함수 ──
-// 렌더 함수(clientProjectList·clientFileSection·clientContactCombo·clientForm·clientFilesBlock)는
-// src/views.clients.js로 이동(2026-07-09) — 여기 남은 건 req/db가 얽힌 쓰기 로직만.
 
 /**
  * 클라이언트 담당자(연락처) 연동 — 콤보에 남은 사람만 이 클라이언트 담당자로 통째 교체(2026-07-10 사용자 결정).

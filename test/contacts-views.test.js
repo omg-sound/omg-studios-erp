@@ -68,7 +68,7 @@ test("contactPanes: 인라인 style 없음(CSP — 함정 #27)", () => {
   assert.ok(!/style="/.test(html));
 });
 
-const { contactReadView, contactExtras } = require("../src/views.contacts");
+const { contactReadView } = require("../src/views.contacts");
 
 const PARTY = { id: 2, kind: "person", name: "강병원", activity_name: "", honorific: "대표님",
   phone: "010-8765-4321", email: "bw@undefined-ent.co.kr", cash_receipt_no: "010-1111-2222",
@@ -79,7 +79,7 @@ const AFFS = [
 ];
 const PROJECTS = [{ id: 3, title: "소울 4집", artist: "김조한", production_company: "소울패밀리", artist_company: "", created_at: "2026-07-02 11:20:00" }];
 const SESSIONS = [{ id: 4, project_id: 3, project_title: "소울 4집", session_date: "2026-07-09", start_time: "14:00", end_time: "17:30", all_day: 0, session_type: "녹음", status: "완료" }];
-const read = (o = {}) => contactReadView(PARTY, { affs: AFFS, projects: PROJECTS, sessions: SESSIONS, editHref: "/contacts/2/edit", extras: "", ...o });
+const read = (o = {}) => contactReadView(PARTY, { affs: AFFS, projects: PROJECTS, sessions: SESSIONS, editHref: "/contacts/2/edit", ...o });
 
 test("contactReadView: 헤더 이름 + 편집 버튼", () => {
   const html = read();
@@ -159,16 +159,18 @@ test("contactReadView: 그룹 표시는 활동명 우선, 없으면 name 폴백"
   assert.match(noAlt, /이름만그룹/, "활동명 비면 name으로");
 });
 
-test("extras = 신뢰 HTML 삽입점 — 그대로 통과하되 사용자 데이터 esc는 contactExtras 책임", () => {
-  // (1) extras 문자열은 읽기 뷰에 esc 없이 삽입된다(호출부가 만든 링크·배지 HTML이 살아야 하므로).
-  const html = read({ extras: '<div id="trusted-extra">ok</div>' });
-  assert.match(html, /<div id="trusted-extra">ok<\/div>/, "신뢰 HTML은 그대로 통과");
-  // (2) 그래서 사용자 데이터를 끼워 넣는 조립 함수가 esc 책임을 진다 — 안 하면 곧 XSS.
-  const extras = contactExtras({ id: 999999, activity_name: '<script>alert(1)</script>', is_artist: 1 });
-  assert.match(extras, /&lt;script&gt;/, "활동명은 이스케이프되어 나온다");
-  assert.ok(!/<script>/.test(extras), "생 스크립트 태그 없음");
-  // (3) 그 extras를 읽기 뷰에 넣어도(=downstream 재이스케이프 없음) 여전히 안전.
-  assert.ok(!/<script>/.test(read({ extras })), "읽기 뷰 삽입 후에도 안전");
+test("contactReadView: 값이 있는 줄만 — 빈 값은 '—' 없이 숨긴다", () => {
+  const html = contactReadView({ id: 3, kind: "person", name: "빈사람", phone: "010-1" }, { editHref: "/x" });
+  assert.equal((html.match(/<dt>/g) || []).length, 1, "전화 한 줄뿐");
+  assert.ok(!/—/.test(html));
+});
+
+test("contactReadView: 이름·업체·메모는 이스케이프된다", () => {
+  const evil = "<script>alert(1)</script>";
+  const html = contactReadView({ ...PARTY, name: evil, activity_name: evil, memo: evil, job_title: evil },
+    { affs: [{ ...AFFS[0], client_name: evil }, { ...AFFS[1], client_name: evil, title: evil }], group: { id: 1, name: evil }, ownedOrgs: [{ id: 99, name: evil }],
+      projects: [{ ...PROJECTS[0], title: evil, artist: evil }], sessions: [{ ...SESSIONS[0], project_title: evil }], invoices: [{ id: 1, title: evil, amount: 1 }], editHref: "/x" });
+  assert.ok(!/<script>/.test(html));
 });
 
 test("contactReadView: 탭 없음(한 화면 스크롤)", () => {
@@ -193,18 +195,18 @@ test("contactReadView: [편집]은 같은 탭(연락처 안에 머무는 링크)
   assert.ok(!/target="_blank"/.test(html.slice(i, html.indexOf(">", i))), "편집은 새 탭이 아니다");
 });
 
-test("contactExtras: 대표 업체·담당자 연동도 새 탭", () => {
-  // 파생 링크(orgsWithOwnerParty)가 실제로 걸리도록 temp DB에 대표자 관계를 심는다.
-  const { createPerson, createCompany, setCompanyOwners } = require("../src/data");
-  const pid = createPerson({ name: "감성소녀", activity_name: "감성소녀" });
-  const cid = createCompany({ name: "감성레코드" });
-  setCompanyOwners(cid, [pid]);
-  const html = contactExtras({ id: pid, activity_name: "감성소녀", is_artist: 1 });
-  assert.match(html, /대표 업체/, "대표 업체 파생 정보 렌더");
-  // 파생 링크가 하나라도 있으면 전부 새 탭이어야 한다(연동 정보 블록 안에서 규칙이 갈리면 안 됨).
-  const anchors = html.match(/<a [^>]*>/g) || [];
-  assert.ok(anchors.length > 0, "대표 업체 링크 존재");
-  anchors.forEach((a) => assert.match(a, /target="_blank" rel="noopener"/, `새 탭: ${a}`));
+test("contactReadView: 대표 업체·외주 정산도 새 탭, 현재 소속과 같은 업체는 두 번 쓰지 않는다", () => {
+  const html = read({ ownedOrgs: [{ id: 5, name: "같은회사" }, { id: 7, name: "감성레코드" }], workerHref: "/workers/3" });
+  assert.match(html, /대표 업체<\/dt><dd><a href="\/clients\/7" target="_blank" rel="noopener"/);
+  assert.match(html, /href="\/workers\/3" target="_blank" rel="noopener"/);
+  assert.ok(!/같은회사/.test(html));
+  assert.ok(!/외주 정산/.test(read()), "권한이 없으면 라우트가 주소를 안 넘긴다");
+});
+
+test("contactReadView: 청구서 제목 줄에 합계와 미수, 다 받았으면 미수 없음", () => {
+  const inv = (paid) => [{ id: 1, title: "청구", amount: 330000, paid_amount: paid, issued_date: "2026-12-02" }];
+  assert.match(read({ invoices: inv(100000) }), /청구서 1[\s\S]*합계 ₩330,000[\s\S]*미수 ₩230,000/);
+  assert.ok(!/미수/.test(read({ invoices: inv(330000) })));
 });
 
 test("contactPanes: widthKey 기본값 clListW, 지정하면 그 키를 data 속성으로", () => {
