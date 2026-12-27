@@ -749,30 +749,6 @@ function listTasksForWorker(worker) {
     .all({ id: worker.id, name: worker.name });
 }
 
-/**
- * 외주 작업자가 담당한 세션 — 참여 내역(2026-07-06 사용자 리포트: 작업 참여는 뜨는데 세션 참여가 안 뜸).
- * 매칭: 다대다 session_engineers(manager_id) 우선 + 대표 엔지니어(engineer_id, DISTINCT로 중복 제거).
- * 세션은 worker_rate/정산 개념이 없어(스튜디오 자체 예약) 참고용 목록으로만 노출, 지급 처리 대상 아님.
- */
-function listSessionsForWorker(worker) {
-  if (!worker) return [];
-  // my_assigned·my_rate(2026-07-09 점검): 본인 배정 여부와 지급단가 — 외주가 배정됐는데 단가 0이면
-  // 정산 목록(listSessionPayoutsForWorker는 배정분 전체를 반환하나 단가 0이면 지급할 금액이 없음)에서
-  // 조용히 누락되므로 참여 내역에서 '지급단가 미입력' 경고를 띄우기 위한 필드.
-  return db()
-    .prepare(
-      `SELECT DISTINCT s.*, p.id AS project_id, p.title AS project_title,
-              (se.manager_id IS NOT NULL) AS my_assigned, COALESCE(se.worker_rate, 0) AS my_rate
-       FROM sessions s
-       JOIN projects p ON p.id = s.project_id
-       LEFT JOIN session_engineers se ON se.session_id = s.id AND se.manager_id = @id
-       WHERE se.manager_id IS NOT NULL
-          OR s.engineer_id = @id
-       ORDER BY s.session_date DESC, s.id DESC`
-    )
-    .all({ id: worker.id });
-}
-
 /** 외주 작업 지급 처리/해제(정산). paidOn(YYYY-MM-DD)을 주면 그 날짜로 소급 기록(일괄 지급의 실제 이체일, 2026-07-09). */
 function setTaskPayout(taskId, paid, paidOn) {
   const p = paid ? 1 : 0;
@@ -1126,7 +1102,6 @@ module.exports = {
   listProjectManagers,
   getWorker,
   listTasksForWorker,
-  listSessionsForWorker,
   setTaskPayout,
   listContacts,
   peopleCounts,

@@ -446,7 +446,7 @@ function sessionCardModal(s, { canEdit = false } = {}) {
   if (directors.length) lines.push(`디렉터 ${directors.map((d) => esc(personLabel(d.name, d.activity_name))).join(", ")}`);
   if (s.memo) lines.push(esc(s.memo));
   const mins = s.all_day ? 0 : minutesBetween(s.start_time, s.end_time);
-  const bill = s.invoiced && s.billing && s.billing.fixed ? `청구액 ${formatKRW(s.billing.amount)}` : "";
+  const bill = s.invoiced && s.billed_amount ? `청구액 ${formatKRW(s.billed_amount)}` : "";
   const statusBadge = s.status === "취소"
     ? `<span class="badge ${SESSION_STATUS_BADGE[s.status] || "bg-muted/10 text-muted"}">${esc(s.status)}</span>` : "";
   // 일정 취소/해제(편집자만) — 라벨에 목적어를 붙인 이유는 sessionRow 쪽 주석 참조(2026-07-20).

@@ -5,22 +5,21 @@ const express = require("express");
 const { db, encrypt, decrypt } = require("../db");
 const { requireInvoice, requireChief, isChief } = require("../auth");
 const {
-  listProjectManagers, getWorker, listTasksForWorker, listSessionsForWorker, setTaskPayout, taskTypeLabel, syncManagerToParty, ensurePartyForManager, formatPhone,
+  listProjectManagers, getWorker, setTaskPayout, syncManagerToParty, ensurePartyForManager, formatPhone,
   listWorkerFiles, getWorkerFile, upsertWorkerFile, deleteWorkerFile,
-  listSessionPayoutsForWorker, setSessionEngineerPayout, workerPayoutSummary, renameStaff,
+  setSessionEngineerPayout, workerPayoutSummary, renameStaff,
 } = require("../data");
 const storage = require("../storage");
 const { asyncHandler } = require("../lib/async");
 const { logAudit } = require("../lib/audit"); // 파괴적·재무 액션 기록(fail-safe)
 const { buildUpload, decodeName, detectMimeFromFile } = require("../lib/attachments"); // 첨부 보안 로직 공용(2026-07-09 통합)
-const { layout, pageHeader, esc, flashBanner, emptyState, errorPage, formatKRW, tabBar, explain, fileViewerPage, copyable, dirtyActionRow, dateCombo } = require("../views");
+const { layout, pageHeader, flashBanner, emptyState, errorPage, formatKRW, fileViewerPage } = require("../views");
 const { billingTabs } = require("../views.billing");
 const { contactPanes } = require("../views.contacts"); // 2단 골격 공용(연락처·업체·매출과 동일)
-const { workerNameList, workerPayoutCard, workerEmptyPane } = require("../views.workers");
+const { workerNameList, workerAddForm, workerSheet } = require("../views.workers");
 const { safePath } = require("../lib/nav");
-const { SESSION_STATUS_BADGE } = require("../config");
-const { formatYmdShort, todayYmd, isValidYmd, kstYmd } = require("../lib/date");
-const { withholding33 } = require("../lib/tax"); // 외주 원천징수 3.3% 표시(2026-07-09 사용자 요청)
+const { withTx } = require("../lib/tx");
+const { todayYmd, isValidYmd } = require("../lib/date");
 
 const router = express.Router();
 // 권한 분리(2026-07-03, 사용자 결정): 열람·상세·정산(지급 처리/취소) = 치프·대표(requireInvoice, 재무 성격),
@@ -36,94 +35,17 @@ const FILE_KINDS = [
   { key: "bankbook", label: "통장사본" },
 ];
 
-/** 첨부 서류 업로드·교체 UI(clients.routes의 clientFileSection과 동일 구조). */
-function workerFileSection(w, fileMap, fileErr, fileOk = {}) {
-  const rows = FILE_KINDS.map(({ key, label }) => {
-    const existing = fileMap[key];
-    const ok = existing && fileOk[key] !== false;
-    const backendTag = existing
-      ? (existing.storage_backend === "drive" ? `<span class="text-xs text-muted">Drive</span>` : `<span class="text-xs text-warning" title="Drive 업로드 실패로 로컬(서버 디스크)에 저장됨">로컬 저장</span>`)
-      : "";
-    const existingRow = existing && ok
-      ? `<div class="mb-2 flex flex-wrap items-center gap-3 text-sm">
-            <a href="/workers/${w.id}/files/${key}/view" target="_blank" rel="noopener" data-popup-view class="font-medium text-primary hover:underline">${esc(label)} 보기</a>
-            <span class="max-w-[12rem] truncate text-xs text-muted">${esc(existing.file_name)}</span>
-            ${backendTag}
-            <form method="post" action="/workers/${w.id}/files/${key}/delete" class="inline" data-confirm="${esc(label)}을 삭제할까요?">
-              <button class="text-xs text-danger hover:underline" type="submit">삭제</button>
-            </form>
-          </div>`
-      : existing && !ok
-        ? `<div class="mb-2 flex flex-wrap items-center gap-3 text-sm">
-            <span class="text-danger">⚠️ 파일을 찾을 수 없습니다</span>
-            <span class="max-w-[12rem] truncate text-xs text-muted">${esc(existing.file_name)}</span>
-            <form method="post" action="/workers/${w.id}/files/${key}/delete" class="inline" data-confirm="깨진 첨부 기록을 지울까요?">
-              <button class="text-xs text-danger hover:underline" type="submit">기록 삭제</button>
-            </form>
-          </div>`
-        : "";
-    return `
-    <div>
-      <label class="label">${esc(label)}</label>
-      ${existingRow}
-      <form enctype="multipart/form-data" method="post" action="/workers/${w.id}/files/${key}" class="flex items-center gap-2">
-        <div class="flex-1" data-dropzone>
-          <input type="file" name="file" accept="image/png,image/jpeg,application/pdf" class="sr-only" />
-          <div class="input flex cursor-pointer select-none items-center py-2 text-sm text-muted" data-dropzone-display tabindex="0" role="button" aria-label="파일 찾기 또는 붙여넣기(Ctrl+V)">
-            <span data-dropzone-label>${existing && ok ? "다른 파일로 교체 — 클릭 후 붙여넣기(Ctrl+V) 또는 [파일 찾기]" : "클릭 후 붙여넣기(Ctrl+V) · 파일 선택은 [파일 찾기]"}</span>
-          </div>
-        </div>
-        <button class="btn-ghost shrink-0" type="button" data-dropzone-pick>파일 찾기</button>
-        <noscript><button class="btn-ghost shrink-0" type="submit">업로드</button></noscript>
-      </form>
-    </div>`;
-  }).join("");
-
-  return `
-  <section class="card mt-3 space-y-4">
-    <div>
-      <h2 class="font-semibold">첨부 서류</h2>
-      ${explain(`PNG · JPG · PDF · 최대 10MB. 치프 인증 열람(공개 링크 없음).`)}
-    </div>
-    ${fileErr ? `<p class="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">${esc(fileErr)}</p>` : ""}
-    ${rows}
-  </section>`;
-}
-
-// ── 외주 작업자 = 마스터-디테일(2026-07-20 사용자 결정) ──
-// 왼쪽 이름 목록은 늘 있고, 고르면 오른쪽에 **정산 카드 + 기존 3탭 상세**가 뜬다.
-// 전환 이유: 목록 카드가 이름·전화만 담아 폭을 다 쓰고 오른쪽이 비어 있었다(사용자 리포트).
-// 폭을 넓히는 대신 행의 내용을 채우고, 연락처·업체·매출과 같은 골격(contactPanes)으로 통일했다.
-
-/** 왼쪽 목록용 행 데이터 — 이름 + 정산 요약. 외주는 소수라 N+1 조회가 무해하다(기존 목록과 동일 전제). */
-function workerRows() {
-  return listProjectManagers({ includeInactive: true, externalOnly: true })
-    .map((w) => ({ worker: w, summary: workerPayoutSummary(w) }));
-}
-
-/** 2단 렌더(renderContacts/renderClients와 대칭) — 왼쪽 이름 목록, 오른쪽 rightHtml(없으면 안내). */
-function renderWorkers(req, sel, rightHtml) {
-  const rows = workerRows();
-  const left = rows.length
+/** 왼쪽 이름 목록(+ 치프는 [+ 작업자]) + 오른쪽 정산. 아무도 안 고르면 오른쪽은 비운다. */
+function renderWorkers(req, sel, right = "") {
+  const rows = listProjectManagers({ includeInactive: true, externalOnly: true }).map((w) => ({ worker: w, summary: workerPayoutSummary(w) }));
+  const left = `${rows.length
     ? workerNameList({ rows, selectedId: sel ? sel.id : null, hrefFn: (w) => `/workers/${w.id}?return=${encodeURIComponent(req.originalUrl)}` })
-    : emptyState(`등록된 외주 작업자가 없습니다.${isChief(req.user) ? " 오른쪽에서 추가하세요." : ""}`, { card: true });
-  // 추가 폼은 **미선택일 때 오른쪽**에 둔다 — 왼쪽은 목록만 남겨 스캔을 방해하지 않는다.
-  const addForm = `
-    <form method="post" action="/workers" class="card mt-3 space-y-2">
-      <div class="text-sm font-medium">외주 작업자 추가</div>
-      <div class="grid gap-2 sm:grid-cols-3">
-        <input class="input py-1.5 text-sm" name="worker_name" placeholder="이름 (작업 담당자 표시명)" autocomplete="off" required />
-        <input class="input py-1.5 text-sm" name="email" placeholder="이메일(선택)" />
-        <input class="input py-1.5 text-sm" name="phone" autocomplete="off" placeholder="전화(선택)" />
-      </div>
-      <button class="btn-primary btn-sm" type="submit">추가</button>
-    </form>`;
-  const right = rightHtml || `${workerEmptyPane()}${isChief(req.user) ? addForm : ""}`;
+    : emptyState("등록된 외주 작업자가 없습니다.")}${isChief(req.user) ? workerAddForm() : ""}`;
   const body = `
     ${flashBanner(req.query)}
     ${pageHeader({ title: "청구", action: `<a href="/workers/export.csv" class="btn-ghost btn-sm">정산 CSV</a>` })}
     ${billingTabs("workers", { user: req.user })}
-    ${contactPanes({ left, right, hasSelection: !!sel, backHref: safePath(req.query.return) || "/workers", backLabel: "외주 정산" })}`;
+    ${contactPanes({ left, right, hasSelection: !!sel, backHref: safePath(req.query.return) || "/workers", backLabel: "외주 정산", rightWide: true })}`;
   return layout({ title: sel ? sel.name : "외주 정산", user: req.user, current: "/workers", body, wide: true });
 }
 
@@ -168,7 +90,7 @@ router.post("/:id/delete", requireChief, (req, res) => {
         errorPage({
           code: 409,
           title: "지급 이력이 있는 작업자는 삭제할 수 없습니다",
-          message: "이미 지급 처리된 정산 기록이 있습니다(원천세 신고 근거). 정산 탭에서 해당 지급을 취소한 뒤 다시 시도하세요.",
+          message: "이미 지급 처리된 정산 기록이 있습니다(원천세 신고 근거). 정산 화면에서 해당 지급을 취소한 뒤 다시 시도하세요.",
           user: req.user,
         })
       );
@@ -210,273 +132,55 @@ router.post("/:id/edit", requireChief, (req, res) => {
   res.redirect(`/workers/${id}?flash=saved`);
 });
 
-// ── 외주 작업자 상세(작업 히스토리 / 정산) ──
+// ── 작업자 한 명의 정산 ──
 router.get("/:id", requireInvoice, asyncHandler(async (req, res) => {
   const w = getWorker(Number(req.params.id));
   if (!w) return res.status(404).send(errorPage({ code: 404, title: "외주 작업자를 찾을 수 없습니다", message: "삭제되었거나 주소가 잘못되었습니다.", user: req.user }));
-  // 탭 3구성(2026-07-09 사용자 요청): 기본 정보(정보 수정+첨부 서류, 기본 탭) / 참여 내역 / 정산.
-  const tab = ["info", "tasks", "payout"].includes(req.query.tab) ? req.query.tab : "info";
-  const tasks = listTasksForWorker(w);
-  const sessions = listSessionsForWorker(w); // 세션 참여(2026-07-06 — 작업만 뜨고 세션 참여가 안 뜨던 것 개선).
-  const sessionPayouts = listSessionPayoutsForWorker(w); // 세션 정산 대상(session_engineers에 실제 배정+지급단가 있는 것만, 2026-07-06 사용자 상담)
-
-  const tabBarHtml = tabBar({
-    tabs: [
-      { key: "info", label: "기본 정보" },
-      { key: "tasks", label: `참여 내역 ${tasks.length + sessions.length}` },
-      { key: "payout", label: `정산 ${tasks.length + sessionPayouts.length}` },
-    ],
-    activeKey: tab,
-    hrefFn: (key) => `/workers/${w.id}?tab=${key}`,
-  });
-
-  // 정산·참여 내역 행의 항목 식별 정보(2026-07-06 사용자 리포트 — '정산할 때 어떤 항목인지 명확하지 않음'):
-  // 프로젝트/트랙명만으론 부족해 아티스트·작업일을 덧붙인다(세션 행은 이미 날짜 있음, 작업 행에 통일).
-  const taskMeta = (t) => `<span class="text-xs text-muted"> · ${t.track_artist ? `${esc(t.track_artist)} · ` : ""}${esc(t.project_title)} / ${esc(t.track_title)} · ${esc(formatYmdShort(kstYmd(t.created_at)))}</span>`;
-
-  let content;
-  if (tab === "payout") {
-    if (!tasks.length && !sessionPayouts.length) {
-      content = emptyState("담당한 작업·세션 정산 대상이 없습니다.", { card: true });
-    } else {
-      // 정산 재구성(2026-07-09 점검): ①이체 정보 ②합계 ③미지급(위·일괄 지급+지급일 소급) ④지급완료(지급월별 그룹 — 원천세 신고는 지급월 기준).
-      // 작업·세션을 공통 아이템으로 통합해 한 목록에서 다룬다(worker_rate 기준, 고객청구는 작업만 참고 표기).
-      const payItems = [
-        ...tasks.map((t) => ({ kind: "task", id: t.id, label: taskTypeLabel(t.task_type), metaHtml: taskMeta(t), rate: t.worker_rate || 0, paid: !!t.worker_paid, paidDate: t.worker_paid_date || "", clientPrice: t.is_invoiced ? t.total_price || 0 : 0, sortDate: kstYmd(t.created_at) })),
-        ...sessionPayouts.map((x) => ({ kind: "session", id: x.session_id, label: `${x.session_type || "녹음"} 세션`, metaHtml: `<span class="text-xs text-muted"> · ${esc(x.project_title)} / ${esc(formatYmdShort(x.session_date))}</span>`, rate: x.worker_rate || 0, paid: !!x.worker_paid, paidDate: x.worker_paid_date || "", clientPrice: 0, sortDate: x.session_date || "" })),
-      ];
-      const payTotal = payItems.reduce((s2, x) => s2 + x.rate, 0);
-      const paidTotal = payItems.filter((x) => x.paid).reduce((s2, x) => s2 + x.rate, 0);
-      const unpaid = payTotal - paidTotal;
-      const clientTotal = tasks.reduce((s2, t) => s2 + (t.is_invoiced ? t.total_price || 0 : 0), 0); // 청구된 금액만(미청구엔 금액이 없다)
-      // 원천징수 3.3%(개인 사업소득 기준·표시 참고용 — 소액부징수·사업자 외주 예외 미반영, lib/tax)
-      const whUnpaid = withholding33(unpaid);
-
-      // ① 이체 정보 — 지급 실행 순간에 계좌를 바로 복사(2026-07-09 점검: '정보 수정' 폼 안에만 있어 이체 시 안 보이던 것).
-      const acctNo = decrypt(w.account_number) || "";
-      const transferCard = (w.bank_name || acctNo || w.account_holder)
-        ? `<div class="card mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-            <span class="text-xs font-medium text-muted">이체 정보</span>
-            ${w.bank_name ? `<span>${esc(w.bank_name)}</span>` : ""}
-            ${acctNo ? `<span>${copyable(acctNo, { cls: "tabular font-medium" })}</span>` : ""}
-            ${w.account_holder ? `<span class="text-muted">예금주 ${copyable(w.account_holder)}</span>` : ""}
-          </div>`
-        : `<div class="card mb-3 text-sm text-muted"><span class="badge badge-warning mr-2">정산 정보 미입력</span>은행·계좌번호가 없습니다${isChief(req.user) ? ` — 위 '정보 수정'에서 입력하세요` : ""}.</div>`;
-
-      const whLine = unpaid > 0
-        ? `<div class="mt-1 w-full border-t border-border pt-1.5 text-xs text-muted">미지급 기준 원천징수 3.3%(소득세 ${formatKRW(whUnpaid.incomeTax)} + 지방소득세 ${formatKRW(whUnpaid.localTax)}) = <b class="text-fg">−${formatKRW(whUnpaid.total)}</b> → 실지급 <b class="text-fg">${formatKRW(whUnpaid.net)}</b> <span class="opacity-80">· 개인(사업소득) 기준, 사업자 외주(세금계산서)는 원천징수 없음</span></div>`
-        : "";
-      const summary = `<div class="card mb-3 flex flex-wrap gap-4 text-sm">
-          <span>지급 합계 <b class="text-fg">${formatKRW(payTotal)}</b></span>
-          <span>지급완료 <b class="text-success">${formatKRW(paidTotal)}</b></span>
-          <span>미지급 <b class="${unpaid > 0 ? "text-danger" : "text-fg"}">${formatKRW(unpaid)}</b></span>
-          <span class="text-muted">고객청구 ${formatKRW(clientTotal)} (참고)</span>
-          ${whLine}
-        </div>`;
-
-      // 0원(단가 미입력)도 지급·정산 가능(2026-07-09 사용자 결정 — 무료로 도운 작업·세션도 정산 완료로 정리).
-      // '단가 미입력' 배지는 누락 실수 감지용 정보 표시로 유지(버튼은 항상 제공).
-      const payRow = (x) => `
-          <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface p-2.5">
-            <div class="min-w-0 text-sm">
-              <span class="font-medium">${esc(x.label)}</span>${x.metaHtml}
-              ${x.paid ? `<span class="badge ml-1 bg-success/10 text-success">지급완료 ${esc(x.paidDate)}</span>` : `<span class="badge ml-1 bg-warning/10 text-warning">미지급</span>`}
-              ${!x.paid && !(x.rate > 0) ? `<span class="badge ml-1 bg-warning/10 text-warning" title="지급단가가 입력되지 않았습니다 — 의도한 무료(0원)라면 그대로 지급 처리하세요. 아니라면 ${x.kind === "task" ? "작업" : "세션"} 편집에서 단가를 입력하세요.">단가 미입력</span>` : ""}
-            </div>
-            <div class="flex shrink-0 items-center gap-2">
-              <span class="text-sm font-semibold">${formatKRW(x.rate)}</span>
-              ${x.clientPrice ? `<span class="text-xs text-muted">/ 고객 ${formatKRW(x.clientPrice)}</span>` : ""}
-              <form method="post" action="${x.kind === "task" ? `/workers/${w.id}/payout/${x.id}` : `/workers/${w.id}/session-payout/${x.id}`}">
-                <button class="btn-ghost btn-xs ${x.paid ? "text-muted" : "text-primary"}" type="submit">${x.paid ? "지급 취소" : "지급 처리"}</button>
-              </form>
-            </div>
-          </div>`;
-
-      // ③ 미지급(위) — 최근 일자순. [전부 지급처리]에 지급일 입력(실제 이체일 소급 기록 가능).
-      const unpaidItems = payItems.filter((x) => !x.paid).sort((a, b) => (b.sortDate || "").localeCompare(a.sortDate || ""));
-      const noRateCnt = unpaidItems.filter((x) => !(x.rate > 0)).length; // 0원(단가 미입력)도 지급 대상 — 참고 표기만(2026-07-09 사용자 결정)
-      const unpaidSection = unpaidItems.length
-        ? `<div class="mb-4">
-            <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-              <div class="text-xs font-medium text-muted">미지급 ${unpaidItems.length}건 · ${formatKRW(unpaid)} <span class="font-normal">(실지급 ${formatKRW(whUnpaid.net)})</span>${noRateCnt ? ` <span class="font-normal text-warning">· 단가 미입력 ${noRateCnt}건 포함</span>` : ""}</div>
-              <form method="post" action="/workers/${w.id}/payout-all" class="flex flex-wrap items-center gap-1.5" data-confirm="미지급 ${unpaidItems.length}건 · ${esc(formatKRW(unpaid))}을 전부 지급 처리할까요? (원천세 3.3% 제외 실지급 ${esc(formatKRW(whUnpaid.net))})">
-                <input type="hidden" name="return" value="detail" />
-                <span class="text-xs text-muted">지급일</span>
-                ${dateCombo("paid_on", todayYmd(), { label: "지급일", inputCls: "input w-36 py-1.5 text-sm" })}
-                <button class="btn-ghost btn-xs text-primary" type="submit">전부 지급 처리</button>
-              </form>
-            </div>
-            <div class="space-y-2">${unpaidItems.map(payRow).join("")}</div>
-          </div>`
-        : `<div class="mb-4 rounded-lg border border-border bg-surface p-3 text-sm text-muted">미지급 항목이 없습니다 — 전부 정산 완료.</div>`;
-
-      // ④ 지급완료 — 지급월별 그룹(최근 달만 펼침). 월 합계에 원천세·실지급(신고 시 그대로 옮겨 적는 용도).
-      const paidItems = payItems.filter((x) => x.paid);
-      const byMonth = new Map();
-      for (const x of paidItems) {
-        const key = (x.paidDate || "").slice(0, 7) || "날짜 미상";
-        if (!byMonth.has(key)) byMonth.set(key, []);
-        byMonth.get(key).push(x);
-      }
-      const months = [...byMonth.keys()].sort().reverse();
-      const paidSection = months
-        .map((m, i) => {
-          const items = byMonth.get(m).sort((a, b) => (b.paidDate || "").localeCompare(a.paidDate || ""));
-          const sum = items.reduce((s2, x) => s2 + x.rate, 0);
-          const whM = withholding33(sum);
-          const label = m === "날짜 미상" ? m : `${m.slice(0, 4)}년 ${Number(m.slice(5, 7))}월`;
-          return `<details class="group rounded-lg border border-border"${i === 0 ? " open" : ""}>
-            <summary class="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
-              <span class="font-medium">${esc(label)} 지급 <span class="text-xs font-normal text-muted">${items.length}건</span></span>
-              <span class="text-xs text-muted">지급 <b class="text-fg">${formatKRW(sum)}</b> · 원천세 −${formatKRW(whM.total)} · 실지급 <b class="text-fg">${formatKRW(whM.net)}</b></span>
-            </summary>
-            <div class="space-y-2 border-t border-border p-2">${items.map(payRow).join("")}</div>
-          </details>`;
-        })
-        .join("");
-      const paidBlock = paidItems.length
-        ? `<div><div class="mb-1.5 text-xs font-medium text-muted">지급완료 — 지급월별 <span class="font-normal">(원천세 신고는 지급한 달 기준)</span></div><div class="space-y-2">${paidSection}</div></div>`
-        : "";
-
-      content = transferCard + summary + unpaidSection + paidBlock;
-    }
-  } else if (tab === "tasks" && !tasks.length && !sessions.length) {
-    content = emptyState("담당한 작업·세션이 없습니다.", { card: true });
-  } else if (tab === "tasks") {
-    const taskRows = tasks
-      .map(
-        (t) => `
-        <a href="/projects/${t.project_id}?tab=tracks" class="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface p-2.5 hover:opacity-80">
-          <div class="min-w-0 text-sm"><span class="font-medium">${esc(taskTypeLabel(t.task_type))}</span>${taskMeta(t)}</div>
-          <div class="flex shrink-0 items-center gap-2">
-            ${t.is_invoiced && t.total_price ? `<span class="text-sm font-semibold">${formatKRW(t.total_price)}</span>` : ""}
-          </div>
-        </a>`
-      )
-      .join("");
-    // 세션 참여(2026-07-06 신설) — 정산 대상이 아니라 배지·금액 없이 참고 표기만.
-    const sessionRows = sessions
-      .map(
-        (s) => `
-        <a href="/projects/${s.project_id}?tab=sessions" class="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface p-2.5 hover:opacity-80">
-          <div class="min-w-0 text-sm"><span class="font-medium">${esc(s.session_type || "녹음")} 세션</span> <span class="text-xs text-muted">· ${esc(s.project_title)} · ${esc(formatYmdShort(s.session_date))}</span></div>
-          <span class="flex shrink-0 items-center gap-1">${s.my_assigned && !(s.my_rate > 0) ? `<span class="badge bg-warning/10 text-warning" title="지급단가가 입력되지 않았습니다 — 의도한 무료(0원)면 정산 탭에서 그대로 지급 처리, 아니면 세션 편집에서 단가를 입력하세요">지급단가 미입력</span>` : ""}${s.status === "취소" ? `<span class="badge ${SESSION_STATUS_BADGE["취소"]}">취소</span>` : ""}</span>
-        </a>`
-      )
-      .join("");
-    const taskSection = tasks.length ? `<div><div class="mb-1.5 text-xs font-medium text-muted">작업 ${tasks.length}</div><div class="space-y-2">${taskRows}</div></div>` : "";
-    const sessionSection = sessions.length ? `<div class="${tasks.length ? "mt-4" : ""}"><div class="mb-1.5 text-xs font-medium text-muted">세션 ${sessions.length}</div><div class="space-y-2">${sessionRows}</div></div>` : "";
-    content = taskSection + sessionSection;
-  }
-
-  // 삭제 경고용 미지급 합계(작업+세션) — 하드 삭제 정책은 유지하되 실수 방지 문구(2026-07-09 점검).
-  const unpaidForDelete = tasks.filter((t) => !t.worker_paid && t.worker_rate > 0).reduce((s2, t) => s2 + t.worker_rate, 0)
-    + sessionPayouts.filter((x) => !x.worker_paid && x.worker_rate > 0).reduce((s2, x) => s2 + x.worker_rate, 0);
-
-  // 정보 수정 = 펼침 카드(2026-07-09 사용자 요청 — 접어 놓지 않음, 기본 정보 탭의 본문).
-  const editForm = isChief(req.user)
-    ? `<section class="card mb-3">
-        <h2 class="text-sm font-semibold">정보 수정</h2>
-        <form method="post" action="/workers/${w.id}/edit" class="mt-3 grid gap-2 sm:grid-cols-3" data-dirty-form>
-          <div><label class="label mb-0">이름<input class="input mt-1 block py-1.5 text-sm" name="worker_name" value="${esc(w.name || "")}" placeholder="이름" autocomplete="off" required /></label></div>
-          <div><label class="label mb-0">이메일<input class="input mt-1 block py-1.5 text-sm" name="email" value="${esc(w.email || "")}" placeholder="이메일" /></label></div>
-          <div><label class="label mb-0">전화<input class="input mt-1 block py-1.5 text-sm" name="phone" autocomplete="off" value="${esc(w.phone || "")}" placeholder="전화" /></label></div>
-          <div class="sm:col-span-3"><label class="label mb-0">주민등록번호 / 사업자등록번호<input class="input mt-1 block py-1.5 text-sm" name="id_number" value="${esc(decrypt(w.id_number) || "")}" placeholder="어느 쪽이든 한 칸에" autocomplete="off" /></label></div>
-          <div><label class="label mb-0">은행<input class="input mt-1 block py-1.5 text-sm" name="bank_name" value="${esc(w.bank_name || "")}" placeholder="은행" autocomplete="off" /></label></div>
-          <div><label class="label mb-0">계좌번호<input class="input mt-1 block py-1.5 text-sm" name="account_number" value="${esc(decrypt(w.account_number) || "")}" placeholder="계좌번호" autocomplete="off" /></label></div>
-          <div><label class="label mb-0">입금자명(예금주)<input class="input mt-1 block py-1.5 text-sm" name="account_holder" value="${esc(w.account_holder || "")}" placeholder="입금자명(예금주)" autocomplete="off" /></label></div>
-          ${explain(`주민등록번호·계좌번호는 암호화해 저장됩니다. 정산(지급) 시 참고용 — 세금신고·이체에 사용하세요.`)}
-          <div class="sm:col-span-3">${dirtyActionRow({ saveLabel: "저장" })}</div>
-        </form>
-      </section>`
-    : `<section class="card mb-3 space-y-1 text-sm">
-        <h2 class="text-sm font-semibold">기본 정보</h2>
-        ${w.email ? `<div><span class="text-muted">이메일</span> ${esc(w.email)}</div>` : ""}
-        ${w.phone ? `<div><span class="text-muted">전화</span> ${esc(w.phone)}</div>` : ""}
-        <p class="text-xs text-muted">정보 수정·첨부 서류 관리는 치프 전용입니다.</p>
-      </section>`;
-
-  // 첨부 서류(주민등록증 사본·통장사본) — 치프만(민감정보, 2026-07-06 사용자 요청).
-  let filesBlock = "";
-  if (isChief(req.user)) {
-    const files = listWorkerFiles(w.id);
-    const fileMap = {};
-    files.forEach((f) => { fileMap[f.kind] = f; });
-    const fileOk = {};
-    for (const f of files) {
-      try { fileOk[f.kind] = await storage.exists(f.storage_backend, f.file_id); } catch { fileOk[f.kind] = true; } // 확인 실패는 있음으로 간주(유효 파일 숨김 방지)
-    }
-    const fileErr = req.query.ferr ? String(req.query.ferr) : "";
-    filesBlock = workerFileSection(w, fileMap, fileErr, fileOk);
-  }
-
-  // 기본 정보 탭 = 정보 수정(펼침) + 첨부 서류(2026-07-09 사용자 요청 — 탭으로 분리, 이전엔 탭 위에 상시 노출).
-  if (tab === "info") content = editForm + filesBlock;
-
-  // 오른쪽 패널 = **정산 카드**(사용자 결정: '작업자를 선택하면 오른쪽에 정산 카드 상세') + 기존 3탭 상세.
-  // 카드는 탭과 무관하게 늘 위에 둔다 — 정산이 이 화면의 목적이고, 탭을 옮겨도 '얼마·보낼 수 있나'는 계속 보여야 한다.
-  const summary = workerPayoutSummary(w);
-  const right = `
-    <div class="mb-3 flex items-start justify-between gap-3">
-      <div class="min-w-0">
-        <h1 class="truncate font-display text-2xl font-semibold text-fg">${esc(w.name)}</h1>
-        ${w.party_id ? `<div class="mt-0.5 text-sm"><span class="text-muted">연락처로 보기</span> <a href="/contacts/${w.party_id}" target="_blank" rel="noopener" class="text-primary hover:underline">${esc(w.name)} ↗</a></div>` : ""}
-      </div>
-      ${isChief(req.user) ? `<form method="post" action="/workers/${w.id}/delete" class="shrink-0" data-confirm="${esc(w.name)} 외주 작업자를 삭제할까요?${unpaidForDelete > 0 ? esc(` ⚠️ 미지급 ${formatKRW(unpaidForDelete)} 기록이 함께 사라집니다.`) : ""}"><button class="btn-ghost btn-sm text-danger" type="submit">작업자 삭제</button></form>` : ""}
-    </div>
-    ${workerPayoutCard({ worker: w, summary, canPay: true })}
-    <div class="mt-3">${tabBarHtml}</div>
-    ${content}`;
-  res.send(renderWorkers(req, w, right));
+  const chief = isChief(req.user);
+  // 계좌번호는 이체하는 사람(치프·대표)이 보고, 주민번호와 서류는 치프만.
+  const worker = { ...w, accountNumber: decrypt(w.account_number) || "", idNumber: chief ? decrypt(w.id_number) || "" : "" };
+  const files = chief ? await Promise.all(FILE_KINDS.map(async ({ key, label }) => {
+    const file = getWorkerFile(w.id, key);
+    let ok = true; // 확인 실패는 있음으로 본다(멀쩡한 파일을 숨기지 않게)
+    if (file) try { ok = await storage.exists(file.storage_backend, file.file_id); } catch { /* ok 유지 */ }
+    return { key, label, file, ok };
+  })) : null;
+  res.setHeader("Cache-Control", "no-store"); // 계좌·주민번호
+  res.send(renderWorkers(req, w, workerSheet({ worker, summary: workerPayoutSummary(w), files, fileErr: String(req.query.ferr || "") })));
 }));
 
-// ── 작업 지급 처리/해제(정산) ──
-router.post("/:id/payout/:taskId", requireInvoice, (req, res) => {
+// ── 지급 취소 — 취소만 한다(두 번 눌러도 다시 지급되지 않게). 지급은 payout-all 하나다. ──
+router.post("/:id/payout/:taskId", requireInvoice, (req, res) => cancelPayout(req, res, "t"));
+router.post("/:id/session-payout/:sessionId", requireInvoice, (req, res) => cancelPayout(req, res, "s"));
+function cancelPayout(req, res, kind) {
   const w = getWorker(Number(req.params.id));
   if (!w) return res.status(404).send("외주 작업자를 찾을 수 없습니다.");
-  // 소속 확인: engineer_id 우선(rename 내성), 폴백 (engineer_id IS NULL AND engineer_name = 이름)(레거시·미매칭분).
-  const task = db()
-    .prepare("SELECT id, worker_paid FROM track_tasks WHERE id = ? AND (engineer_id = ? OR (engineer_id IS NULL AND engineer_name = ?))")
-    .get(Number(req.params.taskId), w.id, w.name);
-  if (task) { setTaskPayout(task.id, !task.worker_paid); logAudit(req.user, "worker.payout", `${w.name} 작업#${task.id} ${task.worker_paid ? "지급 취소" : "지급"}`); }
-  res.redirect(`/workers/${w.id}?tab=payout`);
-});
+  const x = workerPayoutSummary(w).paidItems.find((i) => i.key === `${kind}${Number(req.params.taskId || req.params.sessionId)}`);
+  if (x) {
+    if (x.kind === "task") setTaskPayout(x.id, false);
+    else setSessionEngineerPayout(x.id, w.id, false);
+    logAudit(req.user, "worker.payout", `${w.name} ${x.kind === "task" ? "작업" : "세션"}#${x.id} 지급 취소 (지급일 ${x.paidDate || "없음"})`);
+  }
+  res.redirect(`/workers/${w.id}?flash=saved`);
+}
 
-// ── 세션 지급 처리/해제(정산, 2026-07-06 사용자 상담 — 작업과 동일 구조) ──
-router.post("/:id/session-payout/:sessionId", requireInvoice, (req, res) => {
-  const w = getWorker(Number(req.params.id));
-  if (!w) return res.status(404).send("외주 작업자를 찾을 수 없습니다.");
-  const sessionId = Number(req.params.sessionId);
-  const eng = db().prepare("SELECT worker_paid FROM session_engineers WHERE session_id = ? AND manager_id = ?").get(sessionId, w.id);
-  if (eng) { setSessionEngineerPayout(sessionId, w.id, !eng.worker_paid); logAudit(req.user, "worker.payout", `${w.name} 세션#${sessionId} ${eng.worker_paid ? "지급 취소" : "지급"}`); }
-  res.redirect(`/workers/${w.id}?tab=payout`);
-});
-
-// ── 미지급 전체 일괄 지급 처리(목록 카드 요약 줄의 [지급처리] 버튼, 2026-07-06 사용자 요청) ──
+// ── 지급 처리 — 고른 것(items)만, 안 골랐으면 화면에 보였던 미지급 전부(all). ──
+// 지금 미지급이고 이 작업자의 것만 바꾼다. 화면을 연 뒤 새로 생긴 항목은 보지 못했으니 지급하지 않는다.
 router.post("/:id/payout-all", requireInvoice, (req, res) => {
   const w = getWorker(Number(req.params.id));
   if (!w) return res.status(404).send("외주 작업자를 찾을 수 없습니다.");
-  // 지급일 소급(2026-07-09): 상세 정산 탭의 일괄 지급 폼이 paid_on(기본 오늘)을 보냄 — 실제 이체일 기록.
-  const paidOn = isValidYmd(String(req.body.paid_on || "")) ? String(req.body.paid_on) : null;
-  // 0원(단가 미입력)도 포함해 전부 지급 처리(2026-07-09 사용자 결정 — 무료 작업도 정산 완료로 정리).
-  const tasks = listTasksForWorker(w).filter((t) => !t.worker_paid);
-  const sessionPayouts = listSessionPayoutsForWorker(w).filter((s) => !s.worker_paid);
-  // 한 트랜잭션으로(2026-08-22 감사) — 예전엔 forEach 루프가 트랜잭션 없이 독립 UPDATE라, 중간 실패 시
-  // 일부만 지급 처리된 상태로 남고 감사 로그도 안 남았다(원천세 신고 근거가 반쪽이 됨).
-  const d = db();
-  d.exec("BEGIN IMMEDIATE");
-  try {
-    tasks.forEach((t) => setTaskPayout(t.id, true, paidOn));
-    sessionPayouts.forEach((s) => setSessionEngineerPayout(s.session_id, w.id, true, paidOn));
-    d.exec("COMMIT");
-  } catch (e) {
-    try { d.exec("ROLLBACK"); } catch (_) { /* ignore */ }
-    throw e;
-  }
-  logAudit(req.user, "worker.payout", `${w.name} 일괄 지급 ${tasks.length + sessionPayouts.length}건${paidOn ? ` (지급일 ${paidOn})` : ""}`);
-  // 상세 정산 탭에서 눌렀으면 그 자리로 복귀(목록 카드의 버튼은 기존대로 목록).
-  if (req.body.return === "detail") return res.redirect(`/workers/${w.id}?tab=payout&flash=saved`);
-  res.redirect("/workers?flash=saved");
+  const paidOn = isValidYmd(String(req.body.paid_on || "")) ? String(req.body.paid_on) : todayYmd(); // 실제 이체일
+  const picked = [].concat(req.body.items || []).map(String);
+  const keys = new Set(picked.length ? picked : String(req.body.all || "").split(","));
+  const pay = workerPayoutSummary(w).items.filter((x) => keys.has(x.key));
+  withTx(() => {
+    for (const x of pay) {
+      if (x.kind === "task") setTaskPayout(x.id, true, paidOn);
+      else setSessionEngineerPayout(x.id, w.id, true, paidOn);
+    }
+  });
+  if (pay.length) logAudit(req.user, "worker.payout", `${w.name} 지급 ${pay.length}건 ${formatKRW(pay.reduce((n, x) => n + x.rate, 0))} (지급일 ${paidOn}) ${pay.map((x) => x.key).join(",")}`);
+  res.redirect(`/workers/${w.id}${pay.length ? "?flash=saved" : ""}`);
 });
 
 // ── 첨부 서류 업로드(주민등록증 사본·통장사본) — 치프만(민감정보) ──

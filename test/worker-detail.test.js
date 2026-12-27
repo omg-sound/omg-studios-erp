@@ -9,7 +9,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 
 const { db, init, encrypt, decrypt } = require("../src/db");
-const { listSessionsForWorker, getWorkerFile, upsertWorkerFile, deleteWorkerFile, listWorkerFiles } = require("../src/data");
+const { getWorkerFile, upsertWorkerFile, deleteWorkerFile, listWorkerFiles } = require("../src/data");
 
 init();
 
@@ -18,46 +18,6 @@ test.after(() => cleanupDb(process.env.DB_PATH, db()));
 function seedWorker(name) {
   return Number(db().prepare("INSERT INTO project_managers (name, active) VALUES (?, 1)").run(name).lastInsertRowid);
 }
-function seedProjectAndSession(workerId, { viaJoinTable, lead = false } = {}) {
-  const pj = db().prepare("INSERT INTO projects (title, project_type, rate) VALUES ('세션참여테스트', 'task', 0)").run();
-  const projectId = Number(pj.lastInsertRowid);
-  const s = db()
-    .prepare(
-      `INSERT INTO sessions (project_id, session_type, session_date, start_time, end_time, status, engineer_id)
-       VALUES (?, '녹음', '2026-07-06', '10:00', '12:00', '완료', ?)`
-    )
-    .run(projectId, lead ? workerId : null);
-  const sessionId = Number(s.lastInsertRowid);
-  if (viaJoinTable) db().prepare("INSERT INTO session_engineers (session_id, manager_id) VALUES (?, ?)").run(sessionId, workerId);
-  return { projectId, sessionId };
-}
-
-// ── 외주 작업자 세션 참여(2026-07-06 사용자 리포트: 작업만 뜨고 세션 참여가 안 뜸) ──
-test("listSessionsForWorker: session_engineers 다대다 매칭 + 대표 엔지니어(engineer_id), 중복 없음", () => {
-  const w = seedWorker("세션엔지니어");
-  seedProjectAndSession(w, { viaJoinTable: true });
-  const rows = listSessionsForWorker({ id: w, name: "세션엔지니어" });
-  assert.strictEqual(rows.length, 1, "session_engineers 매칭으로 1건 노출");
-
-  // 배정 행은 없지만 대표 엔지니어인 경우도 노출.
-  const w2 = seedWorker("레거시엔지니어");
-  seedProjectAndSession(w2, { viaJoinTable: false, lead: true });
-  const rows2 = listSessionsForWorker({ id: w2, name: "레거시엔지니어" });
-  assert.strictEqual(rows2.length, 1, "engineer_id로도 노출");
-
-  // 두 조건 모두 매칭돼도 DISTINCT로 중복 없음.
-  const w3 = seedWorker("양쪽매칭");
-  const { sessionId } = seedProjectAndSession(w3, { viaJoinTable: true, lead: true });
-  const rows3 = listSessionsForWorker({ id: w3, name: "양쪽매칭" });
-  assert.strictEqual(rows3.filter((r) => r.id === sessionId).length, 1, "join+engineer_id 둘 다 일치해도 중복 없음");
-});
-
-test("listSessionsForWorker: 담당 없는 세션은 노출 안 됨", () => {
-  const w = seedWorker("무관계작업자");
-  const rows = listSessionsForWorker({ id: w, name: "무관계작업자" });
-  assert.strictEqual(rows.length, 0);
-});
-
 // ── 외주 작업자 첨부 서류(주민등록증 사본·통장사본, 2026-07-06 사용자 요청) ──
 test("worker-files: upsert(교체)·조회·삭제 사이클", () => {
   const w = seedWorker("첨부테스트");
@@ -108,7 +68,7 @@ test("project_managers: id_number·account_number는 db.encrypt로 저장 → de
 // ── 정산 요약(2026-07-20 마스터-디테일 전환) ────────────────────────────────────────────
 // 목록 왼쪽 행과 오른쪽 정산 카드가 같은 값을 쓰므로, 계산은 여기서 한 번만 잠근다.
 const { workerPayoutSummary } = require("../src/data");
-const { workerNameList, workerPayoutCard, monthDot } = require("../src/views.workers");
+const { workerNameList } = require("../src/views.workers");
 
 function seedTask(workerId, { rate, paid, paidDate } = {}) {
   const pj = Number(db().prepare("INSERT INTO projects (title, project_type, rate) VALUES ('정산요약', 'task', 0)").run().lastInsertRowid);
@@ -118,7 +78,7 @@ function seedTask(workerId, { rate, paid, paidDate } = {}) {
   ).run(pj, workerId, rate || 0, paid ? 1 : 0, paidDate || null).lastInsertRowid);
 }
 
-test("workerPayoutSummary: 미지급 합계·건수 / 누적 지급 / 최근 지급월", () => {
+test("workerPayoutSummary: 미지급 합계·건수 / 지급한 것은 최근 지급일부터", () => {
   const id = seedWorker("정산요약대상");
   const w = db().prepare("SELECT * FROM project_managers WHERE id = ?").get(id);
   seedTask(id, { rate: 300000 });                                     // 미지급
@@ -128,8 +88,7 @@ test("workerPayoutSummary: 미지급 합계·건수 / 누적 지급 / 최근 지
   const s = workerPayoutSummary(w);
   assert.equal(s.unpaidAmt, 500000);
   assert.equal(s.unpaidCount, 2);
-  assert.equal(s.paidTotal, 600000, "누적 지급 = 지급완료분 합");
-  assert.equal(s.lastPaidMonth, "2026-06", "최근 지급월 = 가장 최신 지급일의 YYYY-MM");
+  assert.deepEqual(s.paidItems.map((x) => x.paidDate), ["2026-06-15", "2026-05-02"]);
 });
 
 test("workerPayoutSummary: 0원(단가 미입력)도 미지급 건수에 든다(2026-07-09 결정)", () => {
@@ -161,7 +120,7 @@ test("workerPayoutSummary: 은행만 있고 계좌번호가 없으면 이체 준
 });
 
 // ── 왼쪽 목록·정산 카드 렌더 계약 ──────────────────────────────────────────────────────
-const SUM = { unpaidAmt: 800000, unpaidCount: 2, paidTotal: 1500000, lastPaidMonth: "2026-06", taskCnt: 3, sessionCnt: 1, hasAccount: true, hasFiles: false, items: [] };
+const SUM = { unpaidAmt: 800000, unpaidCount: 2, hasAccount: true, hasFiles: false, items: [], paidItems: [] };
 const W = { id: 7, name: "믹스 담당", phone: "010-1234-5678", active: 1 };
 
 test("workerNameList: 한 줄에 이름·연락처·미지급(이름만 있던 옛 목록 대체)", () => {
@@ -184,33 +143,4 @@ test("workerNameList: 계좌 미등록이면 목록에서 바로 경고(지급�
 test("workerNameList: 미지급 0이면 금액 칸을 비운다('₩0'을 매번 보여주지 않는다)", () => {
   const html = workerNameList({ rows: [{ worker: W, summary: { ...SUM, unpaidAmt: 0, unpaidCount: 0 } }], hrefFn: () => "/x" });
   assert.ok(!/미지급 0건/.test(html));
-});
-
-test("workerPayoutCard: 미지급·실지급·이체 준비·누적/최근/참여", () => {
-  const html = workerPayoutCard({ worker: W, summary: SUM, canPay: true });
-  assert.match(html, /₩800,000/, "미지급 헤드라인");
-  assert.match(html, /원천세 3\.3%/);
-  assert.match(html, /₩773,600/, "실지급(800,000 − 26,400)");
-  assert.match(html, /✓ 계좌/);
-  assert.match(html, /⚠ 서류/);
-  assert.match(html, /₩1,500,000/, "누적 지급");
-  assert.match(html, /2026\.6/, "최근 지급월");
-  assert.match(html, /작업 3 · 세션 1/);
-  assert.match(html, /action="\/workers\/7\/payout-all"/, "일괄 지급");
-  assert.match(html, /name="return" value="detail"/, "지급 후 상세로 복귀(라우트 계약)");
-});
-
-test("workerPayoutCard: 미지급이 없으면 '없음' + 지급 버튼도 없다", () => {
-  const html = workerPayoutCard({ worker: W, summary: { ...SUM, unpaidAmt: 0, unpaidCount: 0 }, canPay: true });
-  assert.match(html, /없음/);
-  assert.ok(!/payout-all/.test(html), "지급할 게 없으면 버튼도 없다");
-});
-
-test("workerPayoutCard: 권한 없으면(canPay=false) 지급 버튼 없음", () => {
-  assert.ok(!/payout-all/.test(workerPayoutCard({ worker: W, summary: SUM, canPay: false })));
-});
-
-test("monthDot: 2026-06 → 2026.6, 빈 값은 빈 문자열", () => {
-  assert.equal(monthDot("2026-06"), "2026.6");
-  assert.equal(monthDot(""), "");
 });

@@ -22,6 +22,7 @@ paths:
 - 예약 담당자 값은 `bookerRef` 형식(번호, 모르는 옛 기록은 `name:이름`).
 
 - 🔒 일정 목록·검색은 `listScheduleRows` 하나다. 개수는 거른 **뒤에** 자른다(먼저 자르면 오래된 세션이 검색되지 않는다). 회귀 `session-list.test.js`.
+- 청구된 세션의 금액은 청구서 줄(`invoice_items`)에서 읽는다. `sessions.billing_amount`는 비어 있을 수 있다.
 - 세션 편집은 프로젝트 화면 한 곳뿐이다. 목록·캘린더·검색은 `?tab=sessions&open=<id>#sess-<id>`로 그 줄을 펼쳐 연다.
 
 ## 시간 입력

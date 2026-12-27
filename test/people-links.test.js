@@ -48,7 +48,7 @@ test("동명이인: 세션 매출은 실제 담당자에게만", () => {
   assert.equal(supply(twinA), 100000);
   assert.equal(supply(twinB), 0);
   assert.equal(D.revenueForStaff(twinB).supply, 0);
-  assert.equal(D.listSessionsForWorker({ id: twinB, name: "이가상" }).length, 0);
+  assert.equal(D.listSessionPayoutsForWorker({ id: twinB, name: "이가상" }).length, 0);
 });
 
 test("라우트 개명: 환경설정·외주 작업자·연락처 어디서 바꿔도 이름·매출·참석자가 함께", async () => {

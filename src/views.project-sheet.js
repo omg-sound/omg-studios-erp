@@ -23,7 +23,7 @@ const shortDate = (ymd) => (ymd ? (ymd.slice(0, 4) === todayYmd().slice(0, 4) ? 
 /** 세션 줄의 상태. tone: ''=흐리게, open=아직 청구할 것, warn=손봐야 청구할 수 있는 것 */
 function sessionState(s, item, internal) {
   if (s.status === "취소") return { text: "취소" };
-  if (s.invoiced) return { text: "청구됨", amount: s.billing && s.billing.fixed ? s.billing.amount : 0 };
+  if (s.invoiced) return { text: "청구됨", amount: s.billed_amount };
   if (s.waived) return { text: "청구 안 함" };
   if (s.session_date > todayYmd()) return { text: "예정" };
   if (item) return { text: "미청구", tone: "open" };

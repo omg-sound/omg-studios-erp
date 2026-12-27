@@ -36,14 +36,15 @@ function listSessionsForProject(user, projectId) {
   const ph = ids.map(() => "?").join(",");
   const taskBySession = new Map();
   for (const t of db().prepare(`SELECT id, session_id FROM track_tasks WHERE session_id IN (${ph})`).all(...ids)) taskBySession.set(t.session_id, t.id);
-  const invoicedSet = new Set();
-  for (const r of db().prepare(`SELECT DISTINCT session_id FROM invoice_items WHERE session_id IN (${ph})`).all(...ids)) invoicedSet.add(r.session_id);
+  const billedBySession = new Map(); // 청구액은 청구서 줄이 기준이다(세션의 billing_amount는 비어 있을 수 있다)
+  for (const r of db().prepare(`SELECT session_id, SUM(amount) AS amount FROM invoice_items WHERE session_id IN (${ph}) GROUP BY session_id`).all(...ids)) billedBySession.set(r.session_id, r.amount);
   return {
     project,
     rows: rows.map((row) => ({
       ...withBilling(row),
       billed_task_id: taskBySession.get(row.id) || null,
-      invoiced: invoicedSet.has(row.id),
+      invoiced: billedBySession.has(row.id),
+      billed_amount: billedBySession.get(row.id) || 0,
     })),
   };
 }
@@ -227,7 +228,7 @@ function listSessionPayoutsForWorker(worker) {
   if (!worker) return [];
   return db()
     .prepare(
-      `SELECT s.id AS session_id, s.session_type, s.session_date, s.project_id, p.title AS project_title,
+      `SELECT s.id AS session_id, s.session_type, s.session_date, s.status, s.project_id, p.title AS project_title, p.artist AS project_artist,
               se.worker_rate, se.worker_paid, se.worker_paid_date
        FROM session_engineers se
        JOIN sessions s ON s.id = se.session_id
@@ -638,7 +639,8 @@ function getSessionCard(_user, id) {
   const row = db()
     .prepare(
       `SELECT s.*, p.title AS project_title, p.artist, p.artist_company, p.production_company, r.name AS room_name,
-              EXISTS (SELECT 1 FROM invoice_items ii WHERE ii.session_id = s.id) AS invoiced FROM sessions s
+              EXISTS (SELECT 1 FROM invoice_items ii WHERE ii.session_id = s.id) AS invoiced,
+              (SELECT COALESCE(SUM(ii.amount), 0) FROM invoice_items ii WHERE ii.session_id = s.id) AS billed_amount FROM sessions s
        JOIN projects p ON p.id = s.project_id LEFT JOIN rooms r ON r.id = s.room_id WHERE s.id = ?`
     )
     .get(Number(id));

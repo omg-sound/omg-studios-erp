@@ -55,6 +55,17 @@ test("프로젝트 금액·세션 줄: 청구 전엔 0·금액 없음, 발행하
   assert.match(sessionCardModal(D.getSessionCard(CHIEF, sid)), /청구액 ₩300,000/);
 });
 
+test("청구된 세션의 금액은 청구서 줄에서 읽는다 — 세션 칸이 비었거나 다른 종류여도 보인다", () => {
+  const { sessionCardModal } = require("../src/views.sessions");
+  for (const type of ["녹음", "믹싱"]) {
+    const { pid, sid } = seed(`청구금액${type}`);
+    D.createInvoice(CHIEF, { payerId: PAYER, lines: [{ kind: "session", id: sid, amount: "300000" }] });
+    db().prepare("UPDATE sessions SET session_type = ?, billing_amount = NULL WHERE id = ?").run(type, sid);
+    assert.match(sessionCardModal(D.getSessionCard(CHIEF, sid)), /청구액 ₩300,000/, `캘린더 창(${type})`);
+    assert.equal(D.listSessionsForProject(CHIEF, pid).rows[0].billed_amount, 300000, `프로젝트 화면(${type})`);
+  }
+});
+
 test("금액을 미리 저장하던 경로는 없다(작업·세션 금액 즉시 저장 폐지)", () => {
   assert.equal(D.setSessionAmount, undefined);
   assert.equal(D.setTaskAmount, undefined);

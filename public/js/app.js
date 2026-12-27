@@ -3661,6 +3661,27 @@ document.addEventListener("click", function (e) {
   refresh();
 })();
 
+// 외주 정산: 고르면 합계·원천세·실지급·확인 문구가 고른 것으로 바뀐다. 계산은 src/lib/tax.js와 같다(worker-payout.test.js).
+(function () {
+  "use strict";
+  var form = document.querySelector("[data-pay-form]");
+  if (!form) return;
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("[data-pay-item]"));
+  function won(n) { return "₩" + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+  function set(k, v) { form.querySelector("[data-pay-" + k + "]").textContent = v; }
+  function refresh() {
+    var on = boxes.filter(function (b) { return b.checked; }), use = on.length ? on : boxes;
+    var sum = use.reduce(function (n, b) { return n + Number(b.getAttribute("data-rate")); }, 0);
+    var income = Math.floor((sum * 0.03) / 10) * 10, tax = income + Math.floor((income * 0.1) / 10) * 10;
+    set("count", on.length ? on.length + "건 선택" : "미지급 " + boxes.length + "건");
+    set("sum", won(sum)); set("tax", "−" + won(tax)); set("net", won(sum - tax));
+    form.setAttribute("data-confirm", use.length + "건 " + won(sum) + "을 지급 처리할까요?");
+  }
+  document.addEventListener("change", function (e) { if (e.target.matches && e.target.matches("[data-pay-item]")) refresh(); });
+  window.addEventListener("pageshow", refresh);
+  refresh();
+})();
+
 // 청구 대기: 고른 수 + 프로젝트별 전체 고르기. 하나라도 고르면 아래 줄로만 만든다(프로젝트 단추는 감춘다 — 고른 것과 다른 것이 열리지 않게).
 (function () {
   "use strict";
