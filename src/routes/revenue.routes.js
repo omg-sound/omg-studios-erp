@@ -5,13 +5,15 @@ const { revenueSummary, revenueByStaff, revenueForStaff, revenueUnattributed, re
 const { revPeriodControl, revTabs, revOverview, revStaffList, revPayerList, revStaffDetail, revPayerDetail } = require("../views.revenue");
 const { billingTabs } = require("../views.billing");
 const { contactPanes } = require("../views.contacts");
-const { layout, pageHeader, esc, emptyState } = require("../views");
+const { layout, pageHeader, esc } = require("../views");
 const { todayYmd } = require("../lib/date");
 
 const router = express.Router();
 
-// 쿼리 → { year, month }(month='all'|1~12). 기본 = 이번 년·월.
+// 쿼리 → { year, month }(month='all'|1~12). 기간 칸은 period=2026-7|2026-all, 링크는 year·month. 기본 = 이번 년·월.
 function parsePeriod(req) {
+  const one = /^(\d{4})-(all|\d{1,2})$/.exec(String(req.query.period || ""));
+  if (one) return { year: Number(one[1]), month: one[2] === "all" ? "all" : Number(one[2]) };
   const now = todayYmd();
   const year = Number(req.query.year) || Number(now.slice(0, 4));
   const month = req.query.month === "all" ? "all" : (Number(req.query.month) || Number(now.slice(5, 7)));
@@ -39,12 +41,8 @@ router.get("/", requireInvoice, (req, res) => {
     const data = isNone ? unattributed : (selId ? revenueForStaff(selId) : null);
     const left = revStaffList(revenueByStaff(), { selId: data ? selId : 0, unattributed });
     // 상세 뷰는 대상 이름을 렌더하지 않는다(기존엔 드릴다운 페이지의 pageHeader가 담당). 패널엔 pageHeader가 없어 여기서 붙인다.
-    const head = (title, sub) => `<div class="mb-3"><h2 class="text-lg font-bold">${esc(title)}</h2><p class="text-sm text-muted">${esc(sub)}</p></div>`;
-    const right = isNone
-      ? `${head("미귀속", "담당 엔지니어가 지정되지 않아 스탭별 매출에 잡히지 않는 항목입니다. 세션·작업에 담당을 지정하면 그 스탭으로 옮겨갑니다.")}${revStaffDetail(data)}`
-      : data
-        ? `${head(data.manager.name, data.manager.user_id ? "하우스 엔지니어" : "외주 작업자")}${revStaffDetail(data)}`
-        : emptyState("스탭을 선택하세요.", { card: true });
+    const head = (title, sub) => `<div class="mb-4"><h2 class="text-xl font-semibold">${esc(title)}</h2><p class="mt-0.5 text-sm text-muted">${esc(sub)}</p></div>`;
+    const right = !data ? "" : `${isNone ? head("미귀속", "담당이 없는 세션·작업") : head(data.manager.name, data.manager.user_id ? "하우스 엔지니어" : "외주 작업자")}${revStaffDetail(data)}`;
     content = contactPanes({
       left, right,
       hasSelection: !!data,
@@ -58,12 +56,7 @@ router.get("/", requireInvoice, (req, res) => {
     const selId = Number(req.query.payer) || 0;
     const data = selId ? revenueForPayer(selId) : null;
     const left = revPayerList(revenueByPayer(), { selId: data ? selId : 0 });
-    const right = data
-      ? `<div class="mb-3">
-           <h2 class="text-lg font-bold">${esc(data.party.name)}</h2>
-           <p class="text-sm text-muted">이 청구처의 전체 매출 기여(공급가).</p>
-         </div>${revPayerDetail(data)}`
-      : emptyState("업체·개인을 선택하세요.", { card: true });
+    const right = data ? `<h2 class="mb-4 text-xl font-semibold">${esc(data.party.name)}</h2>${revPayerDetail(data)}` : "";
     content = contactPanes({
       left, right,
       hasSelection: !!data,
@@ -80,10 +73,9 @@ router.get("/", requireInvoice, (req, res) => {
     content = revOverview({ summary, topStaff, topPayer, byType: revenueByType(period), tax: revenueTax(period), ...period });
   }
   const body = `
-    ${pageHeader({ title: "청구", desc: "공급가(VAT 제외)·발행일 기준. 순이익 = 매출 − 외주 지급.", action: tab === "overview" ? `<a href="/revenue/export.csv?${periodQS(period)}" class="btn-ghost btn-sm">매출 CSV</a>` : "" })}
+    ${pageHeader({ title: "청구", action: tab === "overview" ? `<a href="/revenue/export.csv?${periodQS(period)}" class="btn-ghost btn-sm">매출 CSV</a>` : "" })}
     ${billingTabs("revenue", { user: req.user })}
-    ${revTabs({ tab, ...period })}
-    ${tab === "overview" ? revPeriodControl({ ...period, years, tab }) : ""}
+    <div class="flex flex-wrap items-start justify-between gap-x-4">${revTabs({ tab, ...period })}${tab === "overview" ? revPeriodControl({ ...period, years, tab }) : ""}</div>
     ${content}`;
   // 세 탭 모두 넓게. 스탭별·업체개인별은 마스터-디테일이라 남는 폭을 상세 패널이 쓴다(contactPanes 내부가
   // 오른쪽을 max-w-content로 감싸 읽기 폭은 그대로 보장 — 2026-07-19, 698c596의 읽기 폭 결정을 대체).

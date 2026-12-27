@@ -65,15 +65,15 @@ test("청구 알림 이메일: 치프만 저장, 형식 검증, 렌더", async (
 
     const page = await fetch(base + "/settings?s=alerts", { headers: { cookie: chief } });
     const html = await page.text();
-    assert.match(html, /청구 알림 이메일/);
-    assert.match(html, /owner@omgworks\.kr, chief@omgworks\.kr/);
+    assert.match(html, /청구 메일/);
+    assert.match(html, /value="owner@omgworks\.kr, Chief@omgworks\.kr"/, "저장한 값이 칸에 보인다");
     assert.match(html, /\/settings\/alert-email\/test/, "수신자 있으면 테스트 버튼 노출");
 
     // ④ 비우면 알림 끔 + 시스템 탭 경고.
     await post(chief, "/settings/alert-email", "alert_email=");
     assert.deepStrictEqual(mailer.getRecipients(), []);
     const sys = await (await fetch(base + "/settings?s=system", { headers: { cookie: chief } })).text();
-    assert.match(sys, /청구 알림 이메일 수신 주소가 없습니다/, "미설정은 시스템 탭 경고");
+    assert.match(sys, /청구 메일을 받을 사람이 없습니다/, "미설정은 시스템 탭 경고");
   } finally {
     await new Promise((r) => server.close(r));
     cleanupDb(process.env.DB_PATH, db());

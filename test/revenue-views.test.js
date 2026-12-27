@@ -25,12 +25,11 @@ test("revBarChart: 월당 매출·순이익 2막대 + 범례, 인라인 style �
   assert.doesNotMatch(svg, /style="/, "인라인 style 없음(CSP)");
 });
 
-test("revDeltaBadge: 상승 초록·하락 빨강·비교불가 —", () => {
-  assert.match(V.revDeltaBadge(130, 100), /▲.*30%/s, "상승 30%");
-  assert.match(V.revDeltaBadge(130, 100), /text-success/, "상승=초록");
-  assert.match(V.revDeltaBadge(80, 100), /▼.*20%/s, "하락 20%");
-  assert.match(V.revDeltaBadge(80, 100), /text-danger/, "하락=빨강");
-  assert.match(V.revDeltaBadge(100, 0), /—/, "prev 0=비교불가");
+test("revDelta: ▲·▼ 비율, 색 없음, 비교할 값이 없으면 그리지 않는다", () => {
+  assert.match(V.revDelta("전월", 130, 100), /전월 ▲30%/);
+  assert.match(V.revDelta("전년", 80, 100), /전년 ▼20%/);
+  assert.doesNotMatch(V.revDelta("전년", 80, 100), /danger|success/, "색은 적자에만");
+  assert.equal(V.revDelta("전월", 100, 0), "");
 });
 
 test("revTypeBreakdown: 종류·비중 막대(width=pct)·금액, 인라인 style 없음", () => {
@@ -41,22 +40,24 @@ test("revTypeBreakdown: 종류·비중 막대(width=pct)·금액, 인라인 styl
   assert.doesNotMatch(html, /style="/, "인라인 style 없음");
 });
 
-test("revTaxCard: VAT 합계 + 원천징수(실지급 병기)", () => {
-  const html = V.revTaxCard({ vatTotal: 30000, payoutTotal: 100000, withholding: { gross: 100000, incomeTax: 3000, localTax: 300, total: 3300, net: 96700 } });
-  assert.match(html, /VAT 합계/);
+test("revTaxRows: 부가세 + 원천징수(실지급 병기)", () => {
+  const html = V.revTaxRows({ vatTotal: 30000, payoutTotal: 100000, withholding: { gross: 100000, incomeTax: 3000, localTax: 300, total: 3300, net: 96700 } });
+  assert.match(html, /부가세/);
   assert.match(html, /₩30,000/);
-  assert.match(html, /원천징수/);
+  assert.match(html, /원천징수 3\.3%/);
   assert.match(html, /₩3,300/, "원천세");
   assert.match(html, /₩96,700/, "실지급");
 });
 
-test("revPeriodControl: 년·월 셀렉트 + 탭·기간 유지 GET 폼", () => {
+test("revPeriodControl: 기간 칸 하나(년·월 함께) + 탭 유지 GET 폼", () => {
   const html = V.revPeriodControl({ year: 2026, month: 7, years: [2026, 2025], tab: "staff" });
   assert.match(html, /<form method="get"/, "GET 폼");
-  assert.match(html, /name="year"/, "년 셀렉트");
-  assert.match(html, /name="month"/, "월 셀렉트");
-  assert.match(html, /value="all"[^>]*>전체/, "월 전체 옵션");
+  assert.equal((html.match(/<select/g) || []).length, 1, "칸은 하나");
+  assert.match(html, /name="period"/);
+  assert.match(html, /value="2026-7" selected>2026년 7월/, "지금 기간");
+  assert.match(html, /value="2025-all">2025년 전체/, "연간");
   assert.match(html, /name="tab" value="staff"/, "현재 탭 유지");
+  assert.match(V.revPeriodControl({ year: 2020, month: "all", years: [2026], tab: "overview" }), /value="2020-all" selected/, "목록에 없는 해도 현재 값을 보인다");
 });
 
 test("revPeriodControl: select 변경 시 자동 제출(보기 버튼은 noscript 폴백)", () => {
@@ -137,11 +138,11 @@ test("revPayerList: 개인·그룹 구분 배지", () => {
   assert.match(V.revPayerList([{ id: 2, kind: "group", name: "밴드", supply: 1, invoice_cnt: 1 }], {}), /그룹/);
 });
 
-test("revStaffList/revPayerList: 빈 목록은 emptyState, 인라인 style 없음(함정 #27)", () => {
+test("revStaffList/revPayerList: 빈 목록은 '없음', 인라인 style 없음(함정 #27)", () => {
   const s = V.revStaffList([], {});
   const p = V.revPayerList([], {});
-  assert.match(s, /매출 기여가 있는 스탭이 없습니다/);
-  assert.match(p, /매출 기여가 있는 업체·개인이 없습니다/);
+  assert.match(s, /없음/);
+  assert.match(p, /없음/);
   assert.ok(!/ style="/.test(s) && !/ style="/.test(p), "서버 렌더 인라인 style 금지");
 });
 
@@ -184,8 +185,10 @@ test("revOverview: 대시보드 그리드 + KPI 델타(선택 기간만) + 명�
   assert.match(html, /스탭별 매출/, "명칭 변경");
   assert.match(html, /업체·개인별 매출/, "명칭 변경");
   assert.match(html, /종류별 매출 구성|믹싱/, "종류 구성");
-  assert.match(html, /세무 참고|VAT 합계/, "세무 카드");
-  assert.match(html, /전월/, "선택 기간 KPI 델타(전월)");
+  assert.match(html, /세금 참고/, "세금");
+  assert.match(html, /전월 ▲100%/, "선택 기간 증감(전월)");
+  assert.match(html, /7월 매출\(공급가\)[\s\S]*7월 순이익[\s\S]*2027년 매출\(공급가\)[\s\S]*2027년 순이익/, "요약 한 줄");
+  assert.doesNotMatch(html, /class="card|text-success/, "카드·초록 없음");
   assert.doesNotMatch(html, /올해 누적[^<]*전월/s, "누적 KPI엔 델타 없음(느슨 검사)");
 });
 
@@ -313,7 +316,7 @@ test("revStaffDetail/revPayerDetail: 인라인 style 없음(CSP)", () => {
 
 // [리뷰 지적 1] 매출 패널 밖으로 나가는 링크(프로젝트·청구서)는 새 탭 — 연락처 마스터-디테일과 동일 규칙
 // (백링크 없는 패널이라 같은 탭에서 나가면 보던 목록으로 못 돌아온다).
-test("revStaffDetail: 프로젝트 링크는 새 탭(target=_blank rel=noopener) + 이름 끝에 ↗", () => {
+test("revStaffDetail: 프로젝트 링크는 새 탭(target=_blank rel=noopener)", () => {
   const data = {
     manager: { id: 3, name: "김엔지", user_id: 1 },
     tasks: [{ id: 1, task_type: "mixing", amount: 500000, worker_rate: 0, track_title: "곡A", project_id: 9, project_title: "프로젝트A", issued_date: "2026-07-20" }],
@@ -321,8 +324,6 @@ test("revStaffDetail: 프로젝트 링크는 새 탭(target=_blank rel=noopener)
   };
   const html = V.revStaffDetail(data);
   assert.match(html, /<a href="\/projects\/9\?tab=tracks" target="_blank" rel="noopener"/, "프로젝트 링크 새 탭");
-  // ↗는 이름 칸 끝(2026-07-19 재배치) — 종류 뒤에 붙이면 종류와 프로젝트가 갈린다.
-  assert.match(html, /곡A<\/span> ↗/, "이름 칸 끝에 ↗");
 });
 
 // 2026-07-19 사용자 요청: 항목별로 칸을 나누고 날짜는 작게, 종류(믹싱·녹음·공연)를 보여준다.
@@ -353,10 +354,10 @@ test("revStaffDetail: 곡 제목이 프로젝트명과 같으면 세부를 생�
   const html = V.revStaffDetail(data);
   // 의도 = **보이는 행**에 같은 이름이 두 번 안 나오는 것. (title 속성은 잘림 대비 전체 텍스트를 담으므로 세지 않는다.)
   assert.ok(!/· Inferno/.test(html), "세부(· 곡제목) 자체가 렌더되지 않는다");
-  assert.match(html, /font-medium">Inferno<\/span> ↗/, "프로젝트명은 그대로");
+  assert.match(html, /font-medium">Inferno<\/span>/, "프로젝트명은 그대로");
 });
 
-test("revPayerDetail: 청구서 링크는 새 탭(target=_blank rel=noopener) + 이름 끝에 ↗", () => {
+test("revPayerDetail: 청구서 링크는 새 탭(target=_blank rel=noopener)", () => {
   const data = {
     party: { id: 5, name: "도너츠컬처", kind: "company" },
     invoices: [{ id: 1, invoice_number: "OMG-202607-018", issued_date: "2026-07-16", amount: 440000, tax_amount: 40000, supply: 400000, tax_status: "계산서 발행", status: "발행", payer_kind: "company", project_title: "프로젝트A" }],
@@ -364,8 +365,6 @@ test("revPayerDetail: 청구서 링크는 새 탭(target=_blank rel=noopener) + 
   };
   const html = V.revPayerDetail(data);
   assert.match(html, /<a href="\/invoices\/1" target="_blank" rel="noopener"/, "청구서 링크 새 탭");
-  // ↗는 이름 칸 끝 — 스탭 상세와 같은 규칙(세부가 없으면 프로젝트명 바로 뒤).
-  assert.match(html, /프로젝트A<\/span> ↗/, "이름 칸 끝에 ↗");
 });
 
 // 2026-07-20 사용자 요청: 업체·개인별도 스탭별과 **같은 내용**(날짜·종류·프로젝트·곡/세션날짜·금액).
@@ -415,7 +414,7 @@ test("revPayerDetail: 곡 제목이 프로젝트명과 같으면 세부 생략 /
     invoices: [{ id: 5, issued_date: "2026-07-06", amount: 110000, tax_amount: 10000, supply: 100000, tax_status: "입금완료", status: "발행", payer_kind: "company", project_title: "수동청구", work_kind: "", work_detail: "", item_count: 0 }],
     supply: 100000, invoice_cnt: 1,
   });
-  assert.match(bare, /수동청구<\/span> ↗/, "이름만 렌더");
+  assert.match(bare, /수동청구<\/span>/, "이름만 렌더");
 });
 
 test("revPayerDetail: 프로젝트가 없는 청구서는 '청구 #id'로 표시", () => {
@@ -538,16 +537,15 @@ test("revPayerDetail: 이름은 아티스트(폴백·중복 규칙 동일)", () 
 
 // 2026-07-20 사용자 리포트 '월 아래 밑줄? 항목 위 뚜껑?' — 월 헤더 border-b와 바로 아래 카드 border-top이
 // 간격 0으로 맞붙어 2px 선처럼 보였다. 구분은 카드 경계 하나로 충분하다.
-test("월 헤더: border-b 없음(아래 카드 경계와 겹쳐 두 줄로 보인다)", () => {
+test("상세: 카드 없이 월 제목 줄과 항목 줄만", () => {
   const staff = V.revStaffDetail({
     manager: { id: 3, name: "김엔지", user_id: 1 },
     tasks: [{ id: 1, task_type: "mixing", amount: 500000, worker_rate: 0, track_title: "곡A", project_id: 9, project_title: "프로젝트A", issued_date: "2026-07-20" }],
     sessions: [],
     supply: 500000, payout: 0, profit: 500000,
   });
-  const monthHead = staff.match(/<div class="mt-4[^"]*">/);
-  assert.ok(monthHead, "월 헤더가 있다");
-  assert.ok(!/border-b/.test(monthHead[0]), `월 헤더에 border-b 없음: ${monthHead[0]}`);
+  assert.doesNotMatch(staff, /class="[^"]*\bcard\b/);
+  assert.match(staff, /2026년 7월/);
 });
 
 // ── 미귀속 행(2026-07-20) ────────────────────────────────────────────────────

@@ -43,8 +43,10 @@ const {
   isBootstrapChief,
   SETTINGS_KEYS,
   settingsMenu,
+  paneTitle,
 } = require("../views.settings");
 const { contactPanes } = require("../views.contacts");
+const { facts, outLink } = require("../views.party");
 const { asyncHandler } = require("../lib/async");
 const { logAudit } = require("../lib/audit"); // 파괴적·재무 액션 기록(fail-safe)
 const multer = require("multer");
@@ -75,32 +77,22 @@ router.get("/", requireStaff, asyncHandler(async (req, res) => {
   const chief = isChief(req.user);
   const warnCount = systemWarnings().length;
 
-  // ⚠️ `SETTING_BLOCK`만 두른 섹션 함수(roomsSection·studioInfoSection·studioCalendarSection·driveStorageSection·
-  // googleContactsSection)는 **바깥 카드를 호출부가 준다는 전제**로 만들어졌다(옛 4탭 라우터가 그룹마다
-  // `<section class="card">`로 감쌌다). 재설계에서 그 래퍼가 빠져 rooms(기본 화면)·studio·google 세 화면이
-  // 배경·테두리 없이 맨바닥에 렌더됐다(최종 리뷰가 잡음) → 여기서 감싼다. 나머지 화면은 스스로 카드를 두른다.
-  const card = (html) => `<section class="card space-y-4">${html}</section>`;
   let pane;
   // 룸별 캘린더 select용 목록 — 자동 연동이 켜져 있을 때만 구글에 묻는다(꺼져 있으면 고를 의미가 없고 API 왕복만 생긴다).
-  if (cur === "rooms") pane = card(roomsSection(calendar.syncStatus().ok ? await calendar.listCalendars() : []));
+  if (cur === "rooms") pane = roomsSection(calendar.syncStatus().ok ? await calendar.listCalendars() : []);
   else if (cur === "tasks") pane = taskTypesPane();
   else if (cur === "booking") pane = bookingDefaultsSection();
   else if (cur === "users") pane = peopleTab(req.user);
-  else if (cur === "studio") pane = card(studioInfoSection());
-  else if (cur === "google") pane = card((await studioCalendarSection(chief)) + driveStorageSection() + googleContactsSection(chief));
+  else if (cur === "studio") pane = studioInfoSection();
+  else if (cur === "google") pane = paneTitle("google") + (await studioCalendarSection(chief)) + driveStorageSection() + googleContactsSection(chief);
   else if (cur === "alerts") pane = alertsSection(chief);
   else pane = systemTab(chief);
 
-  // 읽기 폭 해제는 **여러 열의 인라인 편집 표가 있는 화면만**(장소·작업 종류) — 그 표는 768px 안에서
-  // 열이 잘려 순서·삭제 버튼에 손이 안 닿는다. 나머지는 폼·상태판이라 읽기 폭(max-w-content)이 맞다
-  // (전 화면을 열었더니 스튜디오 정보 같은 폼이 화면 끝까지 늘어나 시선이 흩어졌다 — 2026-07-29 사용자 지적).
-  const TABLE_SCREENS = new Set(["rooms", "tasks"]);
-
-  const left = `<div class="p-2">${settingsMenu(cur, warnCount)}</div>`; // card 없이 여백만 — 연락처·업체 좌측 목록과 같은 평평한 모양(.cl-listwrap .card 평탄화는 그 래퍼 안에서만 적용돼 여기선 안 먹는다)
-  const right = `<div class="space-y-3">${flashBanner(req.query)}${pane}</div>`;
+  const left = `<div class="p-2">${settingsMenu(cur, warnCount)}</div>`;
+  const right = `<div class="composer composer-flat">${flashBanner(req.query)}${pane}</div>`;
   const body = `
     ${pageHeader({ title: "환경설정" })}
-    ${contactPanes({ left, right, hasSelection, backHref: "/settings", backLabel: "환경설정 메뉴", widthKey: "setListW", heightClass: "lg:h-[calc(100vh-9.75rem)]", narrowList: true, rightWide: TABLE_SCREENS.has(cur) })}`;
+    ${contactPanes({ left, right, hasSelection, backHref: "/settings", backLabel: "환경설정 메뉴", widthKey: "setListW", heightClass: "lg:h-[calc(100vh-9.75rem)]", narrowList: true })}`;
   res.send(layout({ title: "환경설정", user: req.user, current: "/settings", body, wide: true }));
 }));
 
@@ -123,35 +115,26 @@ router.post("/default-booker", requireStaff, (req, res) => {
 // Drive 저장 폴더 점검 — 실제 Drive API로 폴더 존재 확인 + 바로가기 링크. 없으면 생성.
 router.get("/drive-check", requireStaff, asyncHandler(async (req, res) => {
   if (!drive.isLinked()) return res.redirect("/settings?s=google&flash=drive_unlinked");
-  const driveN = driveFileCount();
-  let card;
+  let result;
   try {
     const f = await drive.checkFolder();
-    // ② 실제 업로드 파이프라인(첨부 저장 경로) 왕복 검증.
-    let probeBadge;
-    try { await drive.probeUpload(); probeBadge = '<span class="badge badge-success">업로드 테스트 통과</span>'; }
-    catch (pe) { probeBadge = `<span class="badge badge-error">업로드 테스트 실패</span>`; console.warn("[drive-check] probe 실패:", pe && pe.message); }
-    const link = f.webViewLink
-      ? `<a href="${esc(f.webViewLink)}" target="_blank" rel="noopener" class="text-primary hover:underline">Drive에서 폴더 열기 ↗</a>`
-      : `<span class="text-muted">링크 없음(폴더 ID: ${esc(f.id)})</span>`;
-    card = `<div class="card space-y-2">
-      <div class="flex flex-wrap items-center gap-2"><span class="badge badge-success">폴더 확인됨</span>${probeBadge}${f.trashed ? '<span class="badge badge-error">휴지통</span>' : ""}</div>
-      <div class="text-sm"><span class="text-muted">폴더명</span> <span class="font-medium">${esc(f.name)}</span></div>
-      <div class="text-sm"><span class="text-muted">폴더 ID</span> <code class="text-xs">${esc(f.id)}</code></div>
-      <div class="text-sm"><span class="text-muted">Drive 저장 파일(앱 기록)</span> ${driveN}개</div>
-      <div class="pt-1">${link}</div>
-      <p class="text-xs text-muted">업로드 테스트는 작은 파일을 올렸다 즉시 삭제해 실제 첨부 저장 경로를 확인합니다.</p>
-      ${f.trashed ? '<p class="text-xs text-danger">⚠️ 폴더가 휴지통에 있습니다 — Drive에서 복원하세요.</p>' : ""}
-    </div>`;
+    // 실제 업로드 경로 왕복 — 작은 파일을 올렸다가 바로 지운다.
+    let uploadOk = true;
+    try { await drive.probeUpload(); } catch (pe) { uploadOk = false; console.warn("[drive-check] probe 실패:", pe && pe.message); }
+    result = facts([
+      ["폴더", f.webViewLink ? outLink(f.webViewLink, f.name) : esc(f.name)],
+      ["상태", f.trashed ? '<span class="text-danger">휴지통에 있음 — Drive에서 복원하세요</span>' : "정상"],
+      ["올리기", uploadOk ? "정상" : '<span class="text-danger">실패</span>'],
+      ["파일", `${driveFileCount()}개`],
+    ]);
   } catch (e) {
-    card = `<div class="card space-y-2"><span class="badge badge-error">점검 실패</span>
-      <p class="text-sm text-muted">Drive 폴더를 확인하지 못했습니다: ${esc((e && e.message) || String(e))}</p>
-      <p class="text-xs text-muted">서비스 계정 설정(GOOGLE_SA_KEY·DRIVE_ERP_DRIVE_ID·DRIVE_ERP_ROOT_FOLDER_ID)이나 공유 드라이브 폴더 권한을 확인하세요.</p></div>`;
+    result = `<p class="text-sm text-danger">폴더를 확인하지 못했습니다: ${esc((e && e.message) || String(e))}</p>
+      <p class="mt-1 text-sm text-muted">서비스 계정 설정(GOOGLE_SA_KEY·DRIVE_ERP_DRIVE_ID·DRIVE_ERP_ROOT_FOLDER_ID)이나 폴더 권한을 확인하세요.</p>`;
   }
   const body = `
-    ${pageHeader({ title: "Drive 폴더 점검", desc: "첨부·자료 파일이 저장되는 실제 구글 Drive 폴더", back: { href: "/settings?s=google", label: "환경설정" } })}
-    ${card}`;
-  res.send(layout({ title: "Drive 폴더 점검", user: req.user, current: "/settings", body }));
+    ${pageHeader({ title: "공유 드라이브 확인", back: { href: "/settings?s=google", label: "환경설정" } })}
+    ${result}`;
+  res.send(layout({ title: "공유 드라이브 확인", user: req.user, current: "/settings", body }));
 }));
 
 // 로컬 저장 파일(client_files·deliverables)을 구글 Drive로 이관. Drive 연동 필요.

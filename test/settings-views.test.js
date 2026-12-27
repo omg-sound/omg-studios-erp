@@ -66,10 +66,10 @@ test("빈 목록: 작업 종류·룸이 0건이어도 예외 없이 렌더 + bul
   for (const t of D.listTaskTypes({ includeInactive: true })) D.deleteTaskType(t.id);
 
   const contentHtml = V.taskTypesPane();
-  assert.ok(contentHtml.includes("등록된 작업 종류가 없습니다."), "작업 종류 빈 안내(emptyState)");
+  assert.ok(contentHtml.includes("없음"), "작업 종류 빈 안내");
   assert.ok(!contentHtml.includes('id="task-types-bulk-form"'), "작업 종류 bulk 폼은 행이 있을 때만 렌더");
 
   const roomsHtml = V.roomsSection();
-  assert.ok(roomsHtml.includes("등록된 룸이 없습니다."), "룸 빈 안내(emptyState)");
+  assert.ok(roomsHtml.includes("없음"), "룸 빈 안내");
   assert.ok(!roomsHtml.includes('id="rooms-bulk-form"'), "룸 bulk 폼은 행이 있을 때만 렌더");
 });

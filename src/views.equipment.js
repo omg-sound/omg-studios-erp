@@ -6,6 +6,7 @@
  */
 
 const { esc, formatKRW, searchBox, listGroup, emptyState, dateCombo, dirtyActionRow } = require("./views");
+const { fieldRow } = require("./views.party");
 const { formatYmdShort } = require("./lib/date");
 
 /** 제안 칩 묶음 — 클릭하면 대상 입력칸(sel)에 값을 채운다(app.js [data-fill-target]). */
@@ -18,11 +19,11 @@ function suggestChips(values, targetSelector) {
 
 /** 한 장비 행(목록). 종류는 그룹 헤더에 있으니 행엔 생략, 장소·매입가·구매일. */
 function equipmentRow(e) {
-  const loc = e.location ? esc(e.location) : `<span class="text-muted">장소 미지정</span>`;
+  const loc = e.location ? esc(e.location) : `장소 미지정`;
   const price = e.purchase_price != null ? formatKRW(e.purchase_price) : "";
   const bought = e.purchased_on ? esc(formatYmdShort(e.purchased_on)) : "";
   const meta = [bought].filter(Boolean).join("");
-  return `<a href="/equipment/${e.id}/edit" class="row-link block px-4 py-3">
+  return `<a href="/equipment/${e.id}/edit" class="row-link block px-2 py-2.5">
       <span class="sr-only">${esc(e.category || "미분류")}</span>
       <div class="flex items-center justify-between gap-4">
         <div class="min-w-0">
@@ -40,7 +41,7 @@ function equipmentRow(e) {
 function equipmentList(rows, { q = "" } = {}) {
   const search = searchBox({ action: "/equipment", q, placeholder: "장비명 · 종류 · 시리얼 · 장소 검색", label: "장비 검색", liveFilter: true, noButton: true });
   if (!rows.length) {
-    return `${search}${emptyState("등록된 장비가 없습니다. '+ 새 장비'로 추가하세요.", { card: true })}`;
+    return `${search}${emptyState("등록된 장비가 없습니다.")}`;
   }
   // 종류별 그룹 — **단일 [data-filter-list] 컨테이너** 안에 헤더 + 행을 형제로(연락처 contactNameList 패턴).
   // app.js 실시간 필터는 첫 [data-filter-list]의 직접 자식만 훑으므로, 그룹마다 컨테이너를 나누면 첫 그룹만 필터된다.
@@ -57,11 +58,11 @@ function equipmentList(rows, { q = "" } = {}) {
     const key = e.category && e.category.trim() ? e.category : "미분류";
     if (key !== curKey) {
       curKey = key;
-      items.push(`<div class="bg-surface/50 px-4 pb-1 pt-2 text-xs font-semibold text-muted" data-equip-group-head>${esc(key)} <span class="font-normal">${counts.get(key)}</span></div>`);
+      items.push(`<div class="px-2 pb-1 pt-5 text-xs font-semibold text-muted" data-equip-group-head>${esc(key)} <span class="font-normal">${counts.get(key)}</span></div>`);
     }
     items.push(equipmentRow(e));
   }
-  return `${search}${listGroup({ rows: items, filterList: true })}`;
+  return `${search}<div class="cl-listwrap">${listGroup({ rows: items, filterList: true })}</div>`;
 }
 
 function equipmentForm(item, { rooms = [], categories = [], locations = [] } = {}) {
@@ -76,40 +77,15 @@ function equipmentForm(item, { rooms = [], categories = [], locations = [] } = {
   // 삭제 폼은 편집 폼과 형제(sibling) — HTML은 <form> 중첩을 허용하지 않아 안에 넣으면
   // 브라우저가 내부 폼을 버리고 삭제 버튼 클릭이 바깥 수정 폼(POST /equipment/:id)으로 새어나간다.
   // dirtyActionRow(공용, contacts.routes.js와 동일 패턴)로 버튼만 폼 안에 두고 form=ID로 연결.
-  return `<form method="post" action="${action}" class="space-y-3" data-dirty-form>
-      <div>
-        <label class="label mb-0 text-xs">장비명 <span class="text-danger">*</span><input class="input mt-1 block" name="equipment_name" value="${val(e.name)}" autocomplete="off" required /></label>
-      </div>
-      <div>
-        <label class="label mb-0 text-xs">종류<input class="input mt-1 block" name="category" value="${val(e.category)}" autocomplete="off" data-equip-category placeholder="예: 마이크 · 프리앰프 · 아웃보드" /></label>
-        ${suggestChips(categories, "[data-equip-category]")}
-      </div>
-      <div class="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label class="label mb-0 text-xs">시리얼/제품번호<input class="input mt-1 block" name="serial_no" value="${val(e.serial_no)}" autocomplete="off" /></label>
-        </div>
-        <div>
-          <label class="label mb-0 text-xs">매입가
-            <div class="relative mt-1">
-              <input class="input pr-7 text-right tabular" type="text" inputmode="numeric" name="purchase_price" value="${e.purchase_price != null ? esc(String(e.purchase_price)) : ""}" placeholder="0" />
-              <span class="pointer-events-none absolute inset-y-0 right-2 flex items-center text-xs text-muted">원</span>
-            </div>
-          </label>
-        </div>
-      </div>
-      <div class="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label class="label mb-1 text-xs">구매 시기</label>
-          ${dateCombo("purchased_on", e.purchased_on || "", { label: "구매 시기", inputCls: "input w-full" })}
-        </div>
-        <div>
-          <label class="label mb-0 text-xs">현재 장소<input class="input mt-1 block" name="location" value="${val(e.location)}" autocomplete="off" data-equip-location placeholder="룸을 고르거나 직접 입력" /></label>
-          ${suggestChips(locSuggest, "[data-equip-location]")}
-        </div>
-      </div>
-      <div>
-        <label class="label mb-0 text-xs">메모<textarea class="input mt-1 block" name="memo" rows="2">${val(e.memo)}</textarea></label>
-      </div>
+  const text = (name, value, attrs = "") => `<input class="input" name="${name}" value="${val(value)}" autocomplete="off"${attrs} />`;
+  return `<form method="post" action="${action}" class="composer composer-flat" data-dirty-form>
+      ${fieldRow("장비명", text("equipment_name", e.name, " required"))}
+      ${fieldRow("종류", text("category", e.category, " data-equip-category aria-label=\"종류\"") + suggestChips(categories, "[data-equip-category]"), { wrap: false })}
+      ${fieldRow("시리얼", text("serial_no", e.serial_no))}
+      ${fieldRow("매입가", `<input class="input tabular" type="text" inputmode="numeric" name="purchase_price" value="${val(e.purchase_price)}" />`)}
+      ${fieldRow("구매일", dateCombo("purchased_on", e.purchased_on || "", { label: "구매일", inputCls: "input w-full" }), { wrap: false })}
+      ${fieldRow("장소", text("location", e.location, " data-equip-location aria-label=\"장소\"") + suggestChips(locSuggest, "[data-equip-location]"), { wrap: false })}
+      ${fieldRow("메모", `<textarea class="input" name="memo" rows="2">${val(e.memo)}</textarea>`)}
       ${isEdit
         ? dirtyActionRow({ deleteFormId: `equip-del-${e.id}`, deleteLabel: "삭제", saveLabel: "저장" })
         : dirtyActionRow({ cancelHref: "/equipment", saveLabel: "추가", dirty: false })}

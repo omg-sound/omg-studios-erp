@@ -45,14 +45,14 @@ test("매출 마스터-디테일 라우트 계약: 구 드릴다운 리다이렉
   await t.test("존재하지 않는 큰 id 선택 → 200 미선택 화면(404 아님)", async () => {
     const { status, html } = await get("/revenue?tab=staff&staff=999999&year=2026&month=6");
     assert.equal(status, 200);
-    assert.match(html, /스탭을 선택하세요/, "미선택 안내");
+    assert.ok(!/aria-current="page"[^>]*staff=|class="rev-item/.test(html), "오른쪽은 비어 있다");
     assert.ok(!/name="staff"/.test(html), "미선택은 기간 폼에 staff hidden 없음");
   });
 
   await t.test("존재하지 않는 큰 payer id 선택 → 200 미선택 화면(404 아님)", async () => {
     const { status, html } = await get("/revenue?tab=payer&payer=999999&year=2026&month=6");
     assert.equal(status, 200);
-    assert.match(html, /업체·개인을 선택하세요/, "미선택 안내");
+    assert.ok(!/class="rev-item/.test(html), "오른쪽은 비어 있다");
     assert.ok(!/name="payer"/.test(html), "미선택은 기간 폼에 payer hidden 없음");
   });
 
@@ -86,9 +86,11 @@ test("매출 마스터-디테일 라우트 계약: 구 드릴다운 리다이렉
   await t.test("목록 탭은 기간 컨트롤을 렌더하지 않는다(개요에만 있다)", async () => {
     const payer = await get("/revenue?tab=payer");
     assert.equal(payer.status, 200);
-    assert.ok(!/name="month"/.test(payer.html), "목록 탭에 월 셀렉트 없음");
+    assert.ok(!/name="period"/.test(payer.html), "목록 탭에 기간 칸 없음");
     const overview = await get("/revenue?tab=overview");
-    assert.match(overview.html, /name="month"/, "개요에는 있음");
+    assert.match(overview.html, /name="period"/, "개요에는 있음");
+    assert.match((await get("/revenue?period=2026-1")).html, /value="2026-1" selected/, "기간 칸 값으로 연다");
+    assert.match((await get("/revenue?year=2025&month=all")).html, /value="2025-all" selected/, "옛 주소도 연다");
   });
 
   await t.test("목록 탭은 URL의 기간 파라미터를 무시한다(북마크 호환)", async () => {

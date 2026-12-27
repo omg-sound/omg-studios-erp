@@ -20,17 +20,15 @@ test.after(() => cleanupDb(process.env.DB_PATH, db()));
 
 const V = require("../src/views.settings");
 
-test("좌측 메뉴: 8개 항목 + 부제 + 그룹 라벨, 현재 항목 표시('요금표'는 개편 3단계에서 삭제)", () => {
+test("좌측 메뉴: 8개 이름만, 현재 항목 표시", () => {
   const html = V.settingsMenu("tasks", 3);
   for (const [key, label] of [["rooms","장소"],["tasks","작업 종류"],["booking","예약 기본값"],["users","스태프 계정"],["studio","스튜디오 정보"],["google","구글 연동"],["alerts","알림"],["system","시스템"]]) {
     assert.ok(html.includes(`/settings?s=${key}`), `${label} 링크`);
     assert.ok(html.includes(label), `${label} 라벨`);
   }
   assert.ok(!html.includes("/settings?s=rates"), "요금표 메뉴 없음(단가표 제거 — 금액은 청구서에서 직접)");
-  for (const g of ["자주 쓰는 것", "가끔 보는 것", "한 번만 하는 것", "상태 보기"]) assert.ok(html.includes(g), `그룹 ${g}`);
-  assert.ok(html.includes("룸·외부 장소"), "항목 부제(이름만으론 내용을 모르는 문제의 해법)");
+  assert.equal(html.replace(/<[^>]*>/g, " ").trim().split(/\s{2,}/).join("|").replace(/\s+(\d)$/, "|$1"), "장소|작업 종류|예약 기본값|스태프 계정|스튜디오 정보|구글 연동|알림|시스템|3", "이름과 경고 개수 말고는 글자가 없다");
   assert.match(html, /aria-current="page"/, "현재 항목 표시");
-  assert.ok(html.includes("⚠️3"), "시스템 경고 배지");
 });
 
 test("옛 탭 이름이 사용자 노출 문구에 남아 있지 않다", () => {
@@ -42,7 +40,7 @@ test("옛 탭 이름이 사용자 노출 문구에 남아 있지 않다", () => 
   // 없는 탭을 가리키고 있었다(실측·육안에서 발견). 주석은 옛 구조를 설명할 수 있으니 문자열 리터럴만 본다.
   const views = fs.readFileSync(path.join(__dirname, "../src/views.settings.js"), "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => !/^\s*(\/\/|\*)/.test(l)).join("\n");
-  for (const stale of ["일반 탭", "콘텐츠 탭", "담당자 탭", "> 일반 >"]) {
+  for (const stale of ["ⓘ", "일반 탭", "콘텐츠 탭", "담당자 탭", "> 일반 >"]) {
     assert.ok(!views.includes(stale), `옛 탭 이름 '${stale}'이 화면 문구에 남아 있음`);
   }
 });
@@ -85,18 +83,28 @@ test("값-편집 저장 폼은 dirty 패턴(폼 마커 + 저장 버튼 마커)�
   }
 });
 
-// 화면 골격: 9화면 모두 카드 안에 담겨야 한다. `SETTING_BLOCK`만 두른 섹션(장소·스튜디오 정보·구글 연동)은
-// **바깥 카드를 호출부가 준다는 전제**라, 라우터가 안 감싸면 맨바닥에 렌더된다(재설계 첫 구현에서 기본 화면인
-// 장소가 그랬고 최종 리뷰가 잡았다). 렌더 결과에 카드가 있는지로 잠근다.
-test("모든 설정 화면이 카드 안에 렌더된다(맨바닥 렌더 방지)", () => {
-  const wrapped = (html) => /class="[^"]*\bcard\b/.test(html);
-  const selfCarded = { "작업 종류": V.taskTypesPane(), "예약 기본값": V.bookingDefaultsSection(), 알림: V.alertsSection(true) };
-  for (const [name, html] of Object.entries(selfCarded)) assert.ok(wrapped(html), `${name}: 스스로 카드를 두른다`);
-  // 아래 셋은 라우터가 감싸 준다 — 함수 자체엔 카드가 없다는 사실을 명시적으로 잠가, 나중에 누가 라우터의
-  // 래퍼를 지우면 이 테스트가 '왜 감싸야 하는지'를 알려 준다.
-  for (const [name, html] of Object.entries({ 장소: V.roomsSection(), "스튜디오 정보": V.studioInfoSection() })) {
-    assert.ok(!wrapped(html), `${name}: 카드는 라우터가 씌운다(settings.routes.js의 card() 참조)`);
+test("설정 화면: 카드 없이, 제목은 메뉴 이름과 같다", () => {
+  const user = { id: 1, role: "chief" };
+  const panes = { 장소: V.roomsSection(), "작업 종류": V.taskTypesPane(), "예약 기본값": V.bookingDefaultsSection(), "스태프 계정": V.peopleTab(user), "스튜디오 정보": V.studioInfoSection(), 알림: V.alertsSection(true), 시스템: V.systemTab(true) };
+  for (const [name, html] of Object.entries(panes)) {
+    assert.doesNotMatch(html, /class="[^"]*\bcard\b/, `${name}: 카드 없음`);
+    assert.match(html, new RegExp(`<h2[^>]*>${name}</h2>`), `${name}: 제목`);
   }
+});
+
+test("시스템: 접속 기록은 치프에게만", () => {
+  assert.match(V.systemTab(true), /접속 · 로그인/);
+  assert.doesNotMatch(V.systemTab(false), /접속 · 로그인/);
+});
+
+test("스태프 계정: 스태프는 보기만, 치프도 본인은 삭제·역할 변경 불가", () => {
+  const id = db().prepare("INSERT INTO users (email, role, name, active) VALUES ('nav-me@t.t','chief','나치프',1)").run().lastInsertRowid;
+  const other = db().prepare("INSERT INTO users (email, role, name, active) VALUES ('nav-other@t.t','staff','동료',1)").run().lastInsertRowid;
+  assert.doesNotMatch(V.peopleTab({ id: other, role: "staff" }), /<form/);
+  const html = V.peopleTab({ id, role: "chief" });
+  assert.ok(!html.includes(`/settings/users/${id}/delete`) && !html.includes(`/settings/users/${id}/role`));
+  assert.ok(html.includes(`/settings/users/${other}/delete`) && html.includes(`/settings/users/${other}/role`) && html.includes(`/settings/users/${id}/edit`));
+  db().prepare("DELETE FROM users WHERE id IN (?,?)").run(id, other);
 });
 
 // ── 신규 통합 라우트 회귀(리뷰 finding A) ──

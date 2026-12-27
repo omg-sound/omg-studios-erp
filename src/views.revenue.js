@@ -1,25 +1,30 @@
 "use strict";
-// 매출 전용 뷰(2026-07-19) — 기간 컨트롤·탭·KPI·SVG 바 차트·순위 표·드릴다운.
-const { esc, formatKRW, filterChips, emptyState, listGroup, listRow } = require("./views");
+// 매출 전용 뷰 — 기간·보기 전환·요약 한 줄·SVG 막대·순위 줄·드릴다운(docs/redesign/10-one-sheet.md §7-4). 계산은 data/revenue.js.
+const { esc, formatKRW, filterChips } = require("./views");
+const { facts } = require("./views.party");
 
 const MONTHS = Array.from({ length: 12 }, (_, k) => k + 1);
 // 기간 쿼리 문자열(링크·폼 유지). month은 숫자 또는 'all'.
 function periodQS({ year, month }) { return `year=${Number(year)}&month=${month === "all" ? "all" : Number(month)}`; }
-// 순이익 색: 음수(외주지급>매출)면 danger, 아니면 success.
-function profitCls(v) { return Number(v) < 0 ? "text-danger" : "text-success"; }
+// 순이익은 검정, 적자만 빨강.
+function profitCls(v) { return Number(v) < 0 ? "text-danger" : ""; }
+/** 요약 한 줄(청구 목록과 같은 모양). items = [이름, 값 HTML][] */
+function sumLine(items) {
+  return `<dl class="mb-6 flex flex-wrap gap-x-8 gap-y-1 text-sm">${items.map(([label, html]) => `<div class="whitespace-nowrap"><dt class="inline text-muted">${esc(label)}</dt> <dd class="inline">${html}</dd></div>`).join("")}</dl>`;
+}
+const won = (v, tone = "") => `<span class="font-semibold tabular ${tone}">${formatKRW(v)}</span>`;
+const section = (title, inner) => `<section><h2 class="border-b border-border pb-2 text-sm font-semibold">${esc(title)}</h2>${inner}</section>`;
+const NONE = `<p class="py-2.5 text-sm text-muted">없음</p>`;
 
-// 년·월 셀렉트(GET 폼). **개요 탭 전용** — 목록 탭은 기간 없이 전체 누적이라 이 컨트롤을 쓰지 않는다.
-// 셀렉트를 바꾸면 바로 조회된다(app.js가 [data-auto-submit] 폼의 select change에서 제출).
-// '보기' 버튼은 <noscript>로만 남겨 JS가 없을 때만 보인다.
+// 기간 칸 하나(GET 폼). **개요 전용** — 목록 탭은 기간 없이 전체 누적이다. 고르면 바로 조회된다(app.js [data-auto-submit]).
 function revPeriodControl({ year, month, years, tab }) {
-  const yrs = years && years.length ? years : [Number(year)];
-  const yOpts = yrs.map((y) => `<option value="${y}"${y === Number(year) ? " selected" : ""}>${y}년</option>`).join("");
-  const mOpts = `<option value="all"${month === "all" ? " selected" : ""}>전체(연간)</option>` +
-    MONTHS.map((m) => `<option value="${m}"${String(month) === String(m) ? " selected" : ""}>${m}월</option>`).join("");
-  return `<form method="get" class="mb-4 flex flex-wrap items-center gap-2" data-auto-submit>
+  const yrs = [...new Set([...(years || []), Number(year)])].sort((a, b) => b - a);
+  const cur = `${Number(year)}-${month === "all" ? "all" : Number(month)}`;
+  const opt = (v, label) => `<option value="${v}"${v === cur ? " selected" : ""}>${label}</option>`;
+  const groups = yrs.map((y) => `<optgroup label="${y}년">${opt(`${y}-all`, `${y}년 전체`)}${[...MONTHS].reverse().map((m) => opt(`${y}-${m}`, `${y}년 ${m}월`)).join("")}</optgroup>`).join("");
+  return `<form method="get" class="mb-4 flex items-center gap-2" data-auto-submit>
     <input type="hidden" name="tab" value="${esc(tab)}" />
-    <select name="year" class="input w-auto">${yOpts}</select>
-    <select name="month" class="input w-auto">${mOpts}</select>
+    <select name="period" class="input w-auto" aria-label="기간">${groups}</select>
     <noscript><button type="submit" class="btn-ghost btn-sm">보기</button></noscript>
   </form>`;
 }
@@ -37,7 +42,7 @@ function revTabs({ tab, year, month }) {
 // 월별 매출·순이익 2막대 인라인 SVG(색=CSS 클래스 fill). monthly[k]={month,supply,profit}.
 function revBarChart(monthly) {
   const max = Math.max(1, ...monthly.map((m) => m.supply));
-  const W = 680, H = 168, base = H - 30, top = 14, n = monthly.length, slot = (W - 8) / n, bw = slot * 0.28;
+  const W = 460, H = 168, base = H - 30, top = 14, n = monthly.length, slot = (W - 8) / n, bw = slot * 0.28;
   const bar = (x, v, cls) => { const h = Math.max(0, Math.round((v / max) * (base - top))); return `<rect x="${x.toFixed(1)}" y="${base - h}" width="${bw.toFixed(1)}" height="${h}" rx="2" class="${cls}"><title>${cls === "rev-bar" ? "매출" : "순이익"} ${formatKRW(v)}</title></rect>`; };
   const parts = monthly.map((m, k) => {
     const cx = 4 + k * slot + slot / 2;
@@ -50,83 +55,72 @@ function revBarChart(monthly) {
   return `<svg viewBox="0 0 ${W} ${H}" class="w-full" role="img" aria-label="월별 매출·순이익 추세">${parts}${legend}</svg>`;
 }
 
-// 비교 증감 배지. prev>0이면 ((cur-prev)/prev*100) 반올림 + ▲/▼ + 색, 아니면 —.
-function revDeltaBadge(cur, prev) {
-  if (!prev || prev <= 0) return `<span class="text-xs text-muted">—</span>`;
+// 비교 증감(흐린 글씨). 비교할 값이 없으면 그리지 않는다.
+function revDelta(label, cur, prev) {
+  if (!prev || prev <= 0) return "";
   const pct = Math.round(((cur - prev) / prev) * 100);
-  const up = pct >= 0;
-  return `<span class="text-xs ${up ? "text-success" : "text-danger"}">${up ? "▲" : "▼"}${Math.abs(pct)}%</span>`;
+  return ` <span class="text-xs text-muted">${label} ${pct >= 0 ? "▲" : "▼"}${Math.abs(pct)}%</span>`;
 }
 
-// 종류별 매출 구성 가로 막대(비중 = amount/total). 막대=인라인 SVG(width=pct, viewBox 100 단위).
+// 종류별 매출 막대(비중 = amount/total). 막대=인라인 SVG(width=pct, viewBox 100 단위).
 function revTypeBreakdown(rows) {
-  if (!rows.length) return `<div class="card text-sm text-muted">이 기간 매출 구성이 없습니다.</div>`;
+  if (!rows.length) return NONE;
   const total = rows.reduce((s, r) => s + r.amount, 0) || 1;
-  const items = rows.map((r) => {
+  return rows.map((r) => {
     const pct = Math.round((r.amount / total) * 100);
-    return `<div class="flex items-center gap-2 py-1">
-      <span class="w-20 shrink-0 truncate text-sm">${esc(r.label)}</span>
-      <svg viewBox="0 0 100 8" preserveAspectRatio="none" class="h-2 flex-1"><rect x="0" y="0" width="${pct}" height="8" rx="1" class="rev-bar"/></svg>
+    return `<div class="flex items-center gap-3 border-b border-border py-2.5 text-sm">
+      <span class="w-20 shrink-0 truncate">${esc(r.label)}</span>
+      <svg viewBox="0 0 100 8" preserveAspectRatio="none" class="h-2 min-w-0 flex-1" aria-hidden="true"><rect x="0" y="0" width="${pct}" height="8" rx="1" class="rev-bar"/></svg>
       <span class="w-10 shrink-0 text-right text-xs text-muted">${pct}%</span>
-      <span class="w-24 shrink-0 text-right text-sm tabular">${formatKRW(r.amount)}</span>
+      <span class="w-24 shrink-0 text-right tabular">${formatKRW(r.amount)}</span>
     </div>`;
   }).join("");
-  return `<div class="card">${items}</div>`;
 }
 
-// 세무 참고 카드: VAT 합계 + 외주 원천징수(실지급 병기).
-function revTaxCard(tax) {
+// 세금 참고: 부가세 합계 + 외주 원천징수. 소액부징수·사업자 외주 예외를 반영하지 않아 '참고'라고 적는다.
+function revTaxRows(tax) {
   const w = tax.withholding;
-  return `<div class="card text-sm">
-    <div class="mb-1 font-semibold">세무 참고</div>
-    <div class="flex justify-between py-0.5"><span class="text-muted">VAT 합계</span><span class="tabular">${formatKRW(tax.vatTotal)}</span></div>
-    <div class="flex justify-between py-0.5"><span class="text-muted">외주 지급</span><span class="tabular">${formatKRW(tax.payoutTotal)}</span></div>
-    <div class="flex justify-between py-0.5"><span class="text-muted">원천징수(3.3%)</span><span class="tabular text-danger">−${formatKRW(w.total)}</span></div>
-    <div class="flex justify-between py-0.5"><span class="text-muted">실지급</span><span class="tabular">${formatKRW(w.net)}</span></div>
-    <div class="mt-1 text-xs text-muted">참고용 — 소액부징수·사업자 외주 예외 미반영.</div>
-  </div>`;
+  return facts([
+    ["부가세", won(tax.vatTotal)],
+    ["외주 지급", won(tax.payoutTotal)],
+    ["원천징수 3.3%", won(w.total)],
+    ["실지급", won(w.net)],
+  ]);
 }
 
-// 개요 탭 — 대시보드 그리드: KPI 한 줄(선택 기간 2장=델타 배지·누적 2장=배지 없음) → [차트|세무] → [종류 구성|Top들].
+// 개요 — 요약 한 줄 → 월별 막대·종류별·스탭별·업체별·세금.
 function revOverview({ summary, topStaff, topPayer, byType, tax, year, month }) {
-  const periodLabel = month === "all" ? `${year}년 전체` : `${year}년 ${Number(month)}월`;
   const c = summary.cmp;
-  const deltas = (curKey, prevKey) => c.isYear
-    ? `<div class="mt-0.5">전년 ${revDeltaBadge(summary[curKey], c["prevPeriod" + prevKey])}</div>`
-    : `<div class="mt-0.5 flex gap-2"><span>전월 ${revDeltaBadge(summary[curKey], c["prevPeriod" + prevKey])}</span><span>전년 ${revDeltaBadge(summary[curKey], c["prevYear" + prevKey])}</span></div>`;
-  const kpi = (label, value, tone, delta) => `<div class="card"><div class="text-sm text-muted">${label}</div><div class="tabular text-xl font-bold ${tone}">${formatKRW(value)}</div>${delta || ""}</div>`;
-  const kpis = `<div class="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-    ${kpi(`${esc(periodLabel)} 매출`, summary.periodSupply, "text-fg", deltas("periodSupply", "Supply"))}
-    ${kpi(`${esc(periodLabel)} 순이익`, summary.periodProfit, profitCls(summary.periodProfit), deltas("periodProfit", "Profit"))}
-    ${kpi("올해 누적 매출", summary.ytdSupply, "text-fg", "")}
-    ${kpi("올해 누적 순이익", summary.ytdProfit, profitCls(summary.ytdProfit), "")}
-  </div>`;
-  const chart = `<div class="card"><div class="mb-1 text-sm font-semibold">${esc(year)}년 월별 매출·순이익</div>${revBarChart(summary.monthly)}</div>`;
-  const typeSec = `<div><h2 class="mb-2 text-sm font-semibold text-muted">종류별 매출 구성</h2>${revTypeBreakdown(byType)}</div>`;
-  // 상위 5개는 바로, 나머지는 <details> 펼침(무JS·CSP 안전). 기간 렌즈가 개요에 있으므로
-  // "이 기간 누가 기여했나"를 여기서 전부 답한다 — 목록 탭은 누적 전용이라 '전체 보기' 링크는 없앴다
-  // (7월을 보다 눌렀는데 전체 누적이 열리면 링크가 거짓말이 된다).
-  const row = (r, hrefFn) => `<a href="${hrefFn(r)}" class="row-link flex items-center justify-between gap-2 px-3 py-2"><span class="truncate font-medium">${esc(r.name)}</span><span class="tabular font-semibold">${formatKRW(r.supply)}</span></a>`;
-  // unit: 펼침 라벨의 개수 단위 — 스탭(사람)은 '명', 업체·개인은 '곳'(단위가 섞이면 어색하다, 2026-07-19).
-  const mini = (rows, hrefFn, unit) => {
-    if (!rows.length) return `<div class="text-sm text-muted">내역이 없습니다.</div>`;
-    const head = rows.slice(0, 5).map((r) => row(r, hrefFn)).join("");
+  const vs = (curKey, key) => (c.isYear
+    ? revDelta("전년", summary[curKey], c[`prevPeriod${key}`])
+    : revDelta("전월", summary[curKey], c[`prevPeriod${key}`]) + revDelta("전년", summary[curKey], c[`prevYear${key}`]));
+  const yearRows = [
+    [`${year}년 매출(공급가)`, won(summary.ytdSupply) + (c.isYear ? vs("periodSupply", "Supply") : "")],
+    [`${year}년 순이익`, won(summary.ytdProfit, profitCls(summary.ytdProfit)) + (c.isYear ? vs("periodProfit", "Profit") : "")],
+  ];
+  // '전체'를 고르면 기간 = 그 해라 같은 숫자를 두 번 적지 않는다.
+  const sum = sumLine(c.isYear ? yearRows : [
+    [`${Number(month)}월 매출(공급가)`, won(summary.periodSupply) + vs("periodSupply", "Supply")],
+    [`${Number(month)}월 순이익`, won(summary.periodProfit, profitCls(summary.periodProfit)) + vs("periodProfit", "Profit")],
+    ...yearRows,
+  ]);
+  const row = (r, href) => `<a href="${href}${r.id}" class="row-link flex items-center justify-between gap-3 border-b border-border px-2 py-2.5 text-sm"><span class="truncate">${esc(r.name)}</span><span class="tabular">${formatKRW(r.supply)}</span></a>`;
+  // 상위 5개는 바로, 나머지는 펼침(무JS). unit: 스탭='명', 업체·개인='곳'.
+  const top = (rows, href, unit) => {
+    if (!rows.length) return NONE;
     const rest = rows.slice(5);
-    if (!rest.length) return head;
-    return `${head}<details class="border-t border-border/60">
-        <summary class="cursor-pointer px-3 py-2 text-xs text-primary hover:underline">전체 ${rows.length}${unit} 보기</summary>
-        <div class="divide-y divide-border border-t border-border/60">${rest.map((r) => row(r, hrefFn)).join("")}</div>
-      </details>`;
+    return rows.slice(0, 5).map((r) => row(r, href)).join("") + (rest.length
+      ? `<details><summary class="cursor-pointer px-2 py-2.5 text-sm text-muted hover:text-fg">전체 ${rows.length}${unit} 보기</summary>${rest.map((r) => row(r, href)).join("")}</details>`
+      : "");
   };
-  const tops = `<div class="grid gap-4 sm:grid-cols-2">
-    <div><h2 class="mb-2 text-sm font-semibold text-muted">스탭별 매출</h2><div class="card p-0 overflow-hidden divide-y divide-border">${mini(topStaff, (r) => `/revenue?tab=staff&staff=${r.id}`, "명")}</div></div>
-    <div><h2 class="mb-2 text-sm font-semibold text-muted">업체·개인별 매출</h2><div class="card p-0 overflow-hidden divide-y divide-border">${mini(topPayer, (r) => `/revenue?tab=payer&payer=${r.id}`, "곳")}</div></div>
-  </div>`;
-  const note = `<p class="mt-4 text-xs text-muted">매출 = 공급가(VAT 제외)·발행일 기준. 순이익 = 매출 − 외주 지급.</p>`;
-  return `${kpis}
-    <div class="mb-4 grid gap-4 lg:grid-cols-[2fr_1fr]">${chart}${revTaxCard(tax)}</div>
-    <div class="grid gap-4 lg:grid-cols-2">${typeSec}${tops}</div>
-    ${note}`;
+  return `${sum}
+    <div class="grid gap-x-12 gap-y-8 lg:grid-cols-2">
+      ${section(`${year}년 월별`, `<div class="pt-3">${revBarChart(summary.monthly)}</div>`)}
+      ${section("종류별 매출", revTypeBreakdown(byType))}
+      ${section("스탭별 매출", top(topStaff, "/revenue?tab=staff&staff=", "명"))}
+      ${section("업체·개인별 매출", top(topPayer, "/revenue?tab=payer&payer=", "곳"))}
+      ${section("세금 참고", revTaxRows(tax))}
+    </div>`;
 }
 
 // ── 마스터-디테일 왼쪽 순위 목록(2026-07-19) ──
@@ -160,8 +154,7 @@ function lastSeenLabel(ymd) {
 }
 
 // 스탭 순위 목록(왼쪽 마스터) — 기간 없는 전체 누적(2026-07-19 렌즈 분리: 목록=전체, 드릴다운=기간).
-// listGroup의 .card는 overflow-hidden이라 contactPanes의 고정 높이 패널 안에서 넘친 행이 잘리고
-// 스크롤바도 없다(2026-07-19 최종 리뷰 지적 — 연락처 contactNameList와 동일하게 lg:overflow-y-auto 래퍼로 감싼다).
+// contactPanes가 고정 높이라 목록은 lg:overflow-y-auto 래퍼 안에서 스크롤한다.
 // data-nav-list = 키보드 이동 마커(로드 시 선택 행 포커스+scrollIntoView, ↑↓로 앞뒤 이동).
 // 2026-07-19 사용자 요청('업체 선택하면 목록이 맨 위로 간다·화살표로 다니고 싶다')으로 매출에도 부착 —
 // 마커 이름이 옛 data-contact-list에서 일반화된 이유가 이것이다(연락처·업체그룹·매출 3화면 공용).
@@ -171,45 +164,44 @@ function revStaffList(rows, { selId = 0, unattributed = null } = {}) {
   // 미귀속(담당 없는 작업·세션)은 사람이 아니므로 **순위에 끼우지 않고 맨 아래**에 붙인다 —
   // 매출순으로 섞으면 '이번 달 1위'가 사람이 아닐 수 있고, 개요 Top 5도 오염된다(그쪽은 이 함수를 안 쓴다).
   const unatt = unattributed && unattributed.supply > 0 ? unattributed : null;
-  if (!rows.length && !unatt) return emptyState("매출 기여가 있는 스탭이 없습니다.", { card: true });
-  const list = listGroup({ rows: [...rows.map((r) => {
+  if (!rows.length && !unatt) return NONE;
+  const list = [...rows.map((r) => {
     const last = lastSeenLabel(r.last_issued);
     return revListRow({
       href: `/revenue?tab=staff&staff=${Number(r.id)}`,
       selected: Number(r.id) === Number(selId),
       title: esc(r.name),
-      // 외주 배지는 이름 아래로(청구처 탭의 업체/개인 배지와 같은 규칙). 건수·최근 거래월도 배지 줄에 함께 둔다.
-      subLeft: `${r.is_external ? `<span class="badge badge-neutral">외주</span> ` : ""}작업 ${r.task_cnt} · 세션 ${r.session_cnt}${last ? ` · ${esc(last)}` : ""}`,
+      subLeft: `${r.is_external ? "외주 · " : ""}작업 ${r.task_cnt} · 세션 ${r.session_cnt}${last ? ` · ${esc(last)}` : ""}`,
       right: formatKRW(r.supply),
       subRight: `순이익 <span class="${profitCls(r.profit)}">${formatKRW(r.profit)}</span>`,
     });
   }), ...(unatt ? [revListRow({
     href: `/revenue?tab=staff&staff=none`,
     selected: String(selId) === "none",
-    title: `미귀속 <span class="badge badge-warning">담당 없음</span>`,
-    subLeft: `담당 엔지니어가 없어 스탭에 안 잡힘 · 작업 ${unatt.task_cnt} · 세션 ${unatt.session_cnt}`,
+    title: "미귀속",
+    subLeft: `<span class="text-warning">담당 없음</span> · 작업 ${unatt.task_cnt} · 세션 ${unatt.session_cnt}`,
     right: formatKRW(unatt.supply),
     subRight: `순이익 <span class="${profitCls(unatt.profit)}">${formatKRW(unatt.profit)}</span>`,
-  })] : [])] });
+  })] : [])].join("");
   // data-nav-list 값 = 스크롤 보존 키(2026-07-20) — 탭별로 따로 기억해야 스탭별↔업체개인별이 섞이지 않는다.
   return `<div data-nav-list="revenue:staff" class="lg:min-h-0 lg:flex-1 lg:overflow-y-auto">${list}</div>`;
 }
 
 // 업체·개인 순위 목록(왼쪽 마스터) — 기간 없는 전체 누적. 스크롤 래퍼는 revStaffList와 동일 이유.
 function revPayerList(rows, { selId = 0 } = {}) {
-  if (!rows.length) return emptyState("매출 기여가 있는 업체·개인이 없습니다.", { card: true });
+  if (!rows.length) return NONE;
   const kindLabel = (k) => (k === "person" ? "개인" : k === "group" ? "그룹" : "업체");
-  const list = listGroup({ rows: rows.map((r) => {
+  const list = rows.map((r) => {
     const last = lastSeenLabel(r.last_issued);
     return revListRow({
       href: `/revenue?tab=payer&payer=${Number(r.id)}`,
       selected: Number(r.id) === Number(selId),
       title: esc(r.name),
-      subLeft: `<span class="badge badge-neutral">${kindLabel(r.kind)}</span>${last ? ` · ${esc(last)}` : ""}`,
+      subLeft: `${kindLabel(r.kind)}${last ? ` · ${esc(last)}` : ""}`,
       right: formatKRW(r.supply),
       subRight: `청구 ${r.invoice_cnt}건`,
     });
-  }) });
+  }).join("");
   return `<div data-nav-list="revenue:payer" class="lg:min-h-0 lg:flex-1 lg:overflow-y-auto">${list}</div>`;
 }
 
@@ -240,10 +232,7 @@ function groupByMonth(items) {
 // 월 그룹 헤더(월 이름 + 소계). profit=true면 순이익 소계도 함께.
 function monthHeader(g, { profit = false } = {}) {
   const p = g.supply - g.payout;
-  // ⚠️ 헤더에 border-b를 두지 않는다(2026-07-20 사용자 리포트 '월 아래 밑줄? 항목 위 뚜껑?'):
-  // 바로 아래 오는 항목 목록이 `.card`(border 1px)라 **간격 0으로 두 선이 맞붙어** 2px 선처럼 보였다.
-  // 구분은 카드 경계 하나로 충분하고, 월 헤더는 글자 굵기·여백으로 이미 구분된다.
-  return `<div class="mt-4 flex items-baseline justify-between pb-1">
+  return `<div class="mt-8 flex items-baseline justify-between border-b border-border px-2 pb-2">
       <h3 class="text-sm font-semibold">${esc(monthLabel(g.ym))}</h3>
       <div class="tabular text-sm">
         <span class="font-semibold">${formatKRW(g.supply)}</span>
@@ -284,11 +273,11 @@ function issuedDayLabel(ymd) {
  *   `mid`는 **이미 빌드된 HTML**(배지 등) — 호출부가 esc 책임을 진다(listRow의 left/right와 같은 관례).
  */
 function revItemRow(it) {
-  return `<a href="${esc(it.href)}" target="_blank" rel="noopener" class="rev-item row-link px-4 py-3">
+  return `<a href="${esc(it.href)}" target="_blank" rel="noopener" class="rev-item row-link border-b border-border px-2 py-2.5">
       <span class="rev-item-day tabular text-xs text-muted">${esc(issuedDayLabel(it.date))}</span>
       <span class="rev-item-kind truncate text-sm">${it.mid}</span>
       <span class="rev-item-name min-w-0 truncate text-sm" title="${esc(it.detail ? `${it.name} · ${it.detail}` : it.name)}">
-        <span class="font-medium">${esc(it.name)}</span>${it.detail ? ` <span class="text-muted">· ${esc(it.detail)}</span>` : ""} ↗
+        <span class="font-medium">${esc(it.name)}</span>${it.detail ? ` <span class="text-muted">· ${esc(it.detail)}</span>` : ""}
       </span>
       <span class="rev-item-amt tabular text-sm font-semibold">${formatKRW(it.amount)}</span>
     </a>`;
@@ -335,19 +324,13 @@ function revStaffDetail(data) {
   ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   // 항목이 발행일 내림차순이라 첫 항목이 최근 거래(2026-07-19 스펙 §2 — 상단 총계에 최근 거래월 포함).
   const last = items.length ? lastSeenLabel(items[0].date) : "";
-  const summary = `<div class="card flex flex-wrap gap-4 text-sm">
-    <span>총 매출 <b class="tabular text-fg">${formatKRW(supply)}</b></span>
-    <span>외주 지급 <b class="tabular text-fg">${formatKRW(payout)}</b></span>
-    <span class="font-semibold">순이익 <b class="tabular ${profitCls(profit)}">${formatKRW(profit)}</b></span>
-    ${last ? `<span class="text-muted">${esc(last)}</span>` : ""}
-  </div>`;
-  if (!items.length) return `${summary}${emptyState("내역이 없습니다.", { card: true })}`;
+  const summary = sumLine([["매출(공급가)", won(supply)], ["외주 지급", won(payout)], ["순이익", won(profit, profitCls(profit))], ...(last ? [["", esc(last)]] : [])]);
   const groups = groupByMonth(items).map((g) => `${monthHeader(g, { profit: true })}
-    ${listGroup({ rows: g.items.map((it) => revItemRow({
+    ${g.items.map((it) => revItemRow({
       href: it.href, date: it.date, name: it.project, detail: it.detail, amount: it.amount,
       // 긴 커스텀 작업 종류는 칸에서 …로 잘리므로 title로 읽히게 한다.
       mid: `<span title="${esc(it.kind)}">${esc(it.kind)}</span>`,
-    })) })}`).join("");
+    })).join("")}`).join("");
   return `${summary}${groups}`;
 }
 
@@ -359,8 +342,7 @@ function revPayerDetail(data) {
   const sorted = [...invoices].sort((a, b) => (a.issued_date < b.issued_date ? 1 : a.issued_date > b.issued_date ? -1 : 0));
   // 정렬된 배열의 첫 항목이 최근 거래(2026-07-19 스펙 §2 — 상단 총계에 최근 거래월 포함).
   const last = sorted.length ? lastSeenLabel(sorted[0].issued_date) : "";
-  const summary = `<div class="card flex flex-wrap gap-4 text-sm"><span>총 매출 기여 <b class="tabular text-fg">${formatKRW(supply)}</b></span><span>청구 ${invoice_cnt}건</span>${last ? `<span class="text-muted">${esc(last)}</span>` : ""}</div>`;
-  if (!invoices.length) return `${summary}${emptyState("발행 청구서가 없습니다.", { card: true })}`;
+  const summary = sumLine([["매출(공급가)", won(supply)], ["청구", `${invoice_cnt}건`], ...(last ? [["", esc(last)]] : [])]);
   const items = sorted.map((inv) => ({ ym: String(inv.issued_date || "").slice(0, 7), amount: inv.supply || 0, payout: 0, inv }));
   // 스탭 상세와 **같은 칸·같은 내용**(2026-07-20 사용자 요청 '일관성이 떨어진다'):
   // 가운데 = 일의 종류(믹싱·녹음·공연), 세부 = 곡 제목 또는 세션 날짜.
@@ -368,15 +350,15 @@ function revPayerDetail(data) {
   // 그래서 **금액은 청구서 매출(할인 반영)** 이고 종류·세부만 그 청구서의 첫 라인에서 온다.
   // 라인이 여러 개면 세부를 'N개 항목'으로 접는다(실측 18건 중 1건뿐이라 드문 경우).
   const groups = groupByMonth(items).map((g) => `${monthHeader(g)}
-    ${listGroup({ rows: g.items.map(({ inv }) => revItemRow({
+    ${g.items.map(({ inv }) => revItemRow({
       href: `/invoices/${inv.id}`,
       date: inv.issued_date,
       mid: `<span title="${esc(inv.work_kind || "")}">${esc(inv.work_kind || "")}</span>`,
       name: rowName(inv.artist, inv.project_title) || `청구 #${inv.id}`,
       detail: payerItemDetail(inv),
       amount: inv.supply,
-    })) })}`).join("");
+    })).join("")}`).join("");
   return `${summary}${groups}`;
 }
 
-module.exports = { revPeriodControl, revTabs, revBarChart, revDeltaBadge, revTypeBreakdown, revTaxCard, revOverview, revStaffList, revPayerList, revStaffDetail, revPayerDetail, groupByMonth };
+module.exports = { revPeriodControl, revTabs, revBarChart, revDelta, revTypeBreakdown, revTaxRows, revOverview, revStaffList, revPayerList, revStaffDetail, revPayerDetail, groupByMonth };

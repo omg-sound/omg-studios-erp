@@ -30,7 +30,7 @@ router.get("/", (req, res) => {
 
 // 추가 폼
 router.get("/new", (req, res) => {
-  const body = `${pageHeader({ title: "새 장비", back: { href: "/equipment", label: "장비" } })}<div class="card">${equipmentForm(null, formOpts())}</div>`;
+  const body = `${pageHeader({ title: "새 장비", back: { href: "/equipment", label: "장비" } })}${equipmentForm(null, formOpts())}`;
   res.send(layout({ title: "새 장비", user: req.user, current: "/equipment", body }));
 });
 
@@ -49,7 +49,7 @@ router.post("/", (req, res) => {
 router.get("/:id/edit", (req, res) => {
   const item = getEquipment(Number(req.params.id));
   if (!item) return res.status(404).send(errorPage({ code: 404, title: "장비를 찾을 수 없습니다", message: "삭제되었거나 주소가 잘못되었습니다.", user: req.user }));
-  const body = `${pageHeader({ title: item.name, back: { href: "/equipment", label: "장비" } })}<div class="card">${equipmentForm(item, formOpts())}</div>`;
+  const body = `${pageHeader({ title: item.name, back: { href: "/equipment", label: "장비" } })}${equipmentForm(item, formOpts())}`;
   res.send(layout({ title: item.name, user: req.user, current: "/equipment", body }));
 });
 
