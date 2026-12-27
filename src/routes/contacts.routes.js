@@ -23,6 +23,7 @@ const {
   partyHasIssuedInvoice,
   getManagerByPartyId,
   syncPartyToManager,
+  renameStaffForParty,
   listGroupsForPicker,
   setPartyGroup,
   groupOfParty,
@@ -161,6 +162,7 @@ router.post("/:id", asyncHandler(async (req, res) => {
     if (b.group_id !== undefined) setPartyGroup(id, b.group_id); // 소속 그룹(밴드·아이돌) 연결
     // 담당자(project_managers) 동기화: 전화(항상) + 이메일(외주만)
     syncPartyToManager(id);
+    renameStaffForParty(id, c.name, getParty(id).name); // 이름을 바꿨으면 담당자·로그인 계정·세션·작업에도
     // 활동명 변경은 updateParty가 party activity_name·is_artist에 반영(별도 아티스트 셸 없음).
     // Google People push — fail-safe: 실패해도 앱 정상.
     try {

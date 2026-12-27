@@ -96,9 +96,9 @@ test("세션 담당 엔지니어: 비활성 담당자 배정이 보존된다(PAY
 });
 
 test("예약 기본값: 비활성 담당자 설정이 보존된다(설정 저장만으로 비워지지 않게)", () => {
-  D.prepare("INSERT OR REPLACE INTO admin_state (key, value) VALUES ('default_booker', '퇴사엔지')").run();
+  D.prepare("INSERT OR REPLACE INTO admin_state (key, value) VALUES ('default_booker', ?)").run(String(goneId));
   const sel = selNamed(bookingDefaultsSection(), "default_booker");
-  assert.match(sel, /<option value="퇴사엔지" selected>퇴사엔지 \(목록에 없음\)/);
+  assert.match(sel, new RegExp(`<option value="${goneId}" selected>퇴사엔지 \\(목록에 없음\\)`));
 });
 
 test("과잉 보존 방지: 값이 목록에 있거나 비어 있으면 보존 옵션을 만들지 않는다", () => {

@@ -550,7 +550,7 @@ function artistCombo(p = {}) {
  * 목록은 활성 담당자만인데(`listProjectManagers`) 퇴사·비활성 처리된 사람이 PM인 프로젝트가 있다. 보존 옵션이
  * 없으면 그 프로젝트의 폼이 **'미지정'으로 열리고**, 정보 탭에서 **다른 항목만 고쳐 저장해도 PM이 조용히 지워졌다**
  * (`manager_id: b.manager_id ? … : null`). 목록의 PM 컬럼은 active를 안 봐서 이름이 그대로 보이던 터라
- * '목록엔 있는데 상세는 미지정'인 불일치이기도 했다. 세션 폼의 예약 담당자(`managerOptions`)는 이미 같은
+ * '목록엔 있는데 상세는 미지정'인 불일치이기도 했다. 세션 폼의 예약 담당자(`bookerOptions`)는 이미 같은
  * 보존을 하고 있었고 PM만 빠져 있었다 — 그 비대칭을 없앤다. */
 function managerSelect(selectedId) {
   const opts = listProjectManagers();

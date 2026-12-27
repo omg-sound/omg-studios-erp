@@ -131,7 +131,7 @@ function revenueTax({ year, month }) {
   return { vatTotal, payoutTotal, withholding: withholding33(payoutTotal) };
 }
 
-// 스탭(엔지니어)별 매출·순이익. 작업=engineer_id·세션=engineer_name 라인 기준(공급가). 순이익=매출−외주지급.
+// 스탭(엔지니어)별 매출·순이익. 작업·세션 모두 engineer_id 라인 기준(공급가). 순이익=매출−외주지급.
 // period 없으면 전 기간 누적. last_issued=작업·세션 중 최신 발행일.
 function revenueByStaff(period) {
   const { listProjectManagers } = require("../data");
@@ -140,18 +140,18 @@ function revenueByStaff(period) {
   const taskRev = q(`SELECT t.engineer_id AS id, COALESCE(SUM(${ATTR_SUPPLY}),0) AS supply, COUNT(*) AS cnt, MAX(i.issued_date) AS last_issued FROM invoice_items ii JOIN track_tasks t ON t.id = ii.task_id JOIN invoices i ON i.id = ii.invoice_id ${LINE_TOTAL_JOIN} WHERE ${ISSUED} AND ${per} AND t.engineer_id IS NOT NULL GROUP BY t.engineer_id`);
   const taskPay = q(`SELECT t.engineer_id AS id, COALESCE(SUM(t.worker_rate),0) AS payout FROM invoice_items ii JOIN track_tasks t ON t.id = ii.task_id JOIN invoices i ON i.id = ii.invoice_id WHERE ${ISSUED} AND ${per} AND t.engineer_id IS NOT NULL GROUP BY t.engineer_id`);
   // COUNT(*)도 sl이 세션당 1행이라 '건수 = 세션 수'가 정확하다(예전엔 라인 수만큼 부풀었다).
-  const sessRev = q(`SELECT s.engineer_name AS name, COALESCE(SUM(sl.amount),0) AS supply, COUNT(*) AS cnt, MAX(i.issued_date) AS last_issued FROM ${SESSION_LINES_SQL} sl JOIN sessions s ON s.id = sl.session_id JOIN invoices i ON i.id = sl.invoice_id WHERE ${ISSUED} AND ${per} AND s.engineer_name IS NOT NULL GROUP BY s.engineer_name`);
-  const sessPay = q(`SELECT s.engineer_name AS name, COALESCE(SUM(se.worker_rate),0) AS payout FROM ${SESSION_LINES_SQL} sl JOIN sessions s ON s.id = sl.session_id JOIN session_engineers se ON se.session_id = s.id JOIN invoices i ON i.id = sl.invoice_id WHERE ${ISSUED} AND ${per} AND s.engineer_name IS NOT NULL GROUP BY s.engineer_name`);
+  const sessRev = q(`SELECT s.engineer_id AS id, COALESCE(SUM(sl.amount),0) AS supply, COUNT(*) AS cnt, MAX(i.issued_date) AS last_issued FROM ${SESSION_LINES_SQL} sl JOIN sessions s ON s.id = sl.session_id JOIN invoices i ON i.id = sl.invoice_id WHERE ${ISSUED} AND ${per} AND s.engineer_id IS NOT NULL GROUP BY s.engineer_id`);
+  const sessPay = q(`SELECT s.engineer_id AS id, COALESCE(SUM(se.worker_rate),0) AS payout FROM ${SESSION_LINES_SQL} sl JOIN sessions s ON s.id = sl.session_id JOIN session_engineers se ON se.session_id = s.id JOIN invoices i ON i.id = sl.invoice_id WHERE ${ISSUED} AND ${per} AND s.engineer_id IS NOT NULL GROUP BY s.engineer_id`);
   const trById = new Map(taskRev.map((r) => [r.id, r]));
   const tpById = new Map(taskPay.map((r) => [r.id, r.payout]));
-  const srByName = new Map(sessRev.map((r) => [r.name, r]));
-  const spByName = new Map(sessPay.map((r) => [r.name, r.payout]));
+  const srById = new Map(sessRev.map((r) => [r.id, r]));
+  const spById = new Map(sessPay.map((r) => [r.id, r.payout]));
   return listProjectManagers({ includeInactive: true })
     .map((m) => {
       const tr = trById.get(m.id) || { supply: 0, cnt: 0, last_issued: null };
-      const sr = srByName.get(m.name) || { supply: 0, cnt: 0, last_issued: null };
+      const sr = srById.get(m.id) || { supply: 0, cnt: 0, last_issued: null };
       const supply = (tr.supply || 0) + (sr.supply || 0);
-      const payout = (tpById.get(m.id) || 0) + (spByName.get(m.name) || 0);
+      const payout = (tpById.get(m.id) || 0) + (spById.get(m.id) || 0);
       const last = [tr.last_issued, sr.last_issued].filter(Boolean).sort().pop() || null;
       return { id: m.id, name: m.name, is_external: !m.user_id, supply, profit: supply - payout, task_cnt: tr.cnt || 0, session_cnt: sr.cnt || 0, last_issued: last };
     })
@@ -171,7 +171,7 @@ function revenueForStaff(id, period) {
   const sessions = db().prepare(`SELECT s.id, s.session_date, s.session_type, sl.amount AS amount, p.id AS project_id, p.title AS project_title, p.artist AS artist, i.issued_date,
       (SELECT COALESCE(SUM(se.worker_rate),0) FROM session_engineers se WHERE se.session_id = s.id) AS payout
     FROM ${SESSION_LINES_SQL} sl JOIN sessions s ON s.id = sl.session_id JOIN projects p ON p.id = s.project_id JOIN invoices i ON i.id = sl.invoice_id
-    WHERE ${ISSUED} AND ${per} AND s.engineer_name = ? ORDER BY i.issued_date DESC, s.session_date DESC`).all(manager.name);
+    WHERE ${ISSUED} AND ${per} AND s.engineer_id = ? ORDER BY i.issued_date DESC, s.session_date DESC`).all(manager.id);
   const supply = tasks.reduce((a, t) => a + (t.amount || 0), 0) + sessions.reduce((a, s) => a + (s.amount || 0), 0);
   const payout = tasks.reduce((a, t) => a + (t.worker_rate || 0), 0) + sessions.reduce((a, s) => a + (s.payout || 0), 0);
   return { manager, tasks, sessions, supply, payout, profit: supply - payout };
@@ -180,13 +180,9 @@ function revenueForStaff(id, period) {
 /**
  * **미귀속** — 청구됐지만 어떤 스탭 행에도 안 잡히는 작업·세션.
  *
- * 왜: 스탭 축은 작업=engineer_id·세션=engineer_name으로 사람에 붙인다. 그 연결이 없으면 그 매출은
+ * 왜: 스탭 축은 작업·세션의 engineer_id로 사람에 붙인다. 그 연결이 없으면 그 매출은
  * 스탭별 화면 어디에도 안 뜨고 **조용히 사라진다**(2026-07-20 실DB 점검에서 세션 2건·65만원 발견).
  * 총 매출(개요·업체개인별)에는 이미 들어 있으니 금액이 틀린 건 아니고, **'누가 한 일인지'만 비는 상태**다.
- *
- * 세션 조건에 `NOT IN (SELECT name FROM project_managers)`를 함께 두는 이유: 이름 문자열 매칭이라
- * 담당자가 개명되면 세션의 옛 이름이 어느 담당자와도 안 맞아 같은 방식으로 증발한다(같은 날 고친 결함).
- * 지금은 개명 시 세션 이름도 동기화하지만, 그 동기화가 다시 깨져도 여기 잡히도록 남겨 둔 안전망이다.
  *
  * 수동 청구서 라인(task_id·session_id 둘 다 없음)은 **제외**한다 — 일 기록 자체가 없어 사람에 붙을
  * 대상이 아니고, 그건 업체·개인별 탭이 제자리다. 여기 목적은 '사람이 안 붙은 일'을 찾는 것.
@@ -199,7 +195,7 @@ function revenueUnattributed(period) {
   const sessions = db().prepare(`SELECT s.id, s.session_date, s.session_type, sl.amount AS amount, p.id AS project_id, p.title AS project_title, p.artist AS artist, i.issued_date,
       (SELECT COALESCE(SUM(se.worker_rate),0) FROM session_engineers se WHERE se.session_id = s.id) AS payout
     FROM ${SESSION_LINES_SQL} sl JOIN sessions s ON s.id = sl.session_id JOIN projects p ON p.id = s.project_id JOIN invoices i ON i.id = sl.invoice_id
-    WHERE ${ISSUED} AND ${per} AND (s.engineer_name IS NULL OR TRIM(s.engineer_name) = '' OR s.engineer_name NOT IN (SELECT name FROM project_managers))
+    WHERE ${ISSUED} AND ${per} AND s.engineer_id IS NULL
     ORDER BY i.issued_date DESC, s.session_date DESC`).all();
   const supply = tasks.reduce((a, t) => a + (t.amount || 0), 0) + sessions.reduce((a, s) => a + (s.amount || 0), 0);
   const payout = tasks.reduce((a, t) => a + (t.worker_rate || 0), 0) + sessions.reduce((a, s) => a + (s.payout || 0), 0);

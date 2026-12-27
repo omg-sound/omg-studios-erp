@@ -310,7 +310,7 @@ function renderProjectDetail(req, res, p, formState = null, err = "") {
     tabContent = invoicesSection({ project: p, rows: invoiceRows, isAdmin: showInvoice, collapsed: false, unbilledForm, unbilledCount: liveCount + (needsPostprodBilling ? 1 : 0), openId: Number(req.query.open) || null });
   } else {
     const sessionBundle2 = listSessionsForProject(req.user, p.id);
-    tabContent = sessionsSection({ project: p, rows: sessionBundle2 ? sessionBundle2.rows : [], isAdmin: editable, managers, defaultBooker: (req.user && req.user.name) || "", openId: Number(req.query.open) || null });
+    tabContent = sessionsSection({ project: p, rows: sessionBundle2 ? sessionBundle2.rows : [], isAdmin: editable, managers, defaultBooker: String((getManagerByUserId(req.user.id) || {}).id || ""), openId: Number(req.query.open) || null });
   }
 
   const errorModal = req.query.error === "session_invoiced" ? sessionInvoicedModal(p.id) : "";

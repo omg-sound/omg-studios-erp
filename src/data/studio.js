@@ -50,12 +50,12 @@ function setProMinutes(mins) {
   setState("studio_pro_minutes", Number.isFinite(n) && n > 0 ? String(n) : null);
 }
 
-/** 기본 예약 담당자(이름) — 세션 폼에서 예약 담당자 기본 선택. 미설정이면 null. */
+/** 기본 예약 담당자(people-links의 bookerRef 형식: 번호 또는 `name:이름`) — 세션 폼에서 예약 담당자 기본 선택. 미설정이면 null. */
 function getDefaultBooker() {
   return getState("default_booker") || null;
 }
-function setDefaultBooker(name) {
-  setState("default_booker", String(name || "").trim() || null);
+function setDefaultBooker(ref) {
+  setState("default_booker", String(ref || "").trim() || null);
 }
 
 module.exports = {

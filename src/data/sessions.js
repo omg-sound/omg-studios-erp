@@ -20,6 +20,7 @@ const { normalizeSessionType, RENTAL_SESSION_TYPES } = require("../config");
 const { getProjectForUser } = require("./projects"); // 무순환
 const { resolvePersonByName } = require("./parties"); // 무순환 — 디렉터=parties.id(사람)
 const { listRooms } = require("./rooms"); // 무순환
+const { resolveBookerRef } = require("./people-links"); // 무순환
 
 /** 프로젝트의 세션 목록(날짜순). 권한 없으면 null. */
 function listSessionsForProject(user, projectId) {
@@ -115,7 +116,8 @@ function sessionFields(input) {
     // 세션이 저장되면 겹침 검사(busySessionRanges는 start·end 둘 다 있어야 점유로 본다)에서 통째로
     // 빠져 그 룸이 실제로는 예약돼 있는데도 이중 예약 경고가 안 뜬다.
     end_time: allDay ? null : (start ? resolveEndTime(input, start) : null),
-    booker_name: String(input.booker_name || "").trim() || null,
+    ...resolveBookerRef(input.booker_id), // booker_id + booker_name(표시용 사본)
+    engineer_id: null, // caller가 첫 엔지니어로 채움
     engineer_name: null,
     status: input.status === "취소" ? "취소" : "예정", // 개편 5단계 — 상태는 취소냐 아니냐뿐(완료 없음)
     room_id: roomId,
@@ -186,7 +188,7 @@ function resolveEngineerAssignments(input) {
 /**
  * 세션의 담당 엔지니어 배정을 교체(다대다) — 단, 계속 배정된 엔지니어의 worker_rate/worker_paid는 보존한다
  * (2026-07-06 — 이전엔 DELETE 후 재삽입이라 매 저장마다 지급단가·지급상태가 초기화되던 문제).
- * assignments = resolveEngineerAssignments 결과([{id, rate}]). sessions.engineer_name=첫 엔지니어 이름 동기화.
+ * assignments = resolveEngineerAssignments 결과([{id, rate}]). sessions.engineer_id·engineer_name=첫 엔지니어.
  */
 function setSessionEngineers(sessionId, assignments) {
   const d = db();
@@ -205,34 +207,9 @@ function setSessionEngineers(sessionId, assignments) {
     if (existing.has(a.id)) updateRate.run(a.rate, sessionId, a.id); // 이미 배정된 엔지니어 — worker_paid 보존, 단가만 갱신
     else insert.run(sessionId, a.id, a.rate); // 새로 배정 — worker_paid=0(컬럼 기본값)
   }
-  const first = assignments.length ? d.prepare("SELECT name FROM project_managers WHERE id = ?").get(assignments[0].id) : null;
-  d.prepare("UPDATE sessions SET engineer_name = ? WHERE id = ?").run(first ? first.name : null, sessionId);
-}
-
-/**
- * 담당자 **이름 변경 시 세션 스냅샷(`sessions.engineer_name`) 동기화**(2026-07-20 메인터넌스에서 발견).
- *
- * 매출 스탭 축은 세션을 **이름 문자열로** 매칭한다(`revenue.js` — `GROUP BY s.engineer_name`).
- * 그런데 이름 변경 라우트는 `track_tasks.engineer_name`만 갱신하고 있어, 개명하는 순간
- * **그 사람의 세션 매출이 스탭별 화면에서 통째로 사라졌다**(실측: 60만 → 0, session_cnt 1 → 0).
- * 총계는 이름을 안 보므로 그대로여서 '스탭별 합 ≠ 총계'로만 드러난다.
- * (정산 `/workers`는 `session_engineers.manager_id`(id)로 매칭해 무사했다.)
- *
- * 대상 = ①이 담당자가 배정된 세션 + ②배정 기록이 없는 레거시 세션 중 옛 이름이 그대로인 것.
- * 동명이인의 세션을 건드리지 않도록 ①은 배정으로, ②는 이름으로만 좁힌다.
- * @returns {number} 갱신된 세션 수
- */
-function syncSessionEngineerName(managerId, oldName, newName) {
-  const id = Number(managerId);
-  const from = String(oldName || "");
-  const to = String(newName || "");
-  if (!id || !from || !to || from === to) return 0;
-  return db().prepare(
-    `UPDATE sessions SET engineer_name = @to
-      WHERE engineer_name = @from
-        AND (id IN (SELECT session_id FROM session_engineers WHERE manager_id = @id)
-             OR NOT EXISTS (SELECT 1 FROM session_engineers se WHERE se.session_id = sessions.id))`
-  ).run({ to, from, id }).changes;
+  // 대표 엔지니어 = 첫 명. 번호가 기준이고 이름은 표시용 사본(개편 8단계).
+  const first = assignments.length ? d.prepare("SELECT id, name FROM project_managers WHERE id = ?").get(assignments[0].id) : null;
+  d.prepare("UPDATE sessions SET engineer_id = ?, engineer_name = ? WHERE id = ?").run(first ? first.id : null, first ? first.name : null, sessionId);
 }
 
 /** 세션의 담당 엔지니어(담당자 마스터 + 세션별 지급단가/지급상태) 목록. */
@@ -267,7 +244,7 @@ function setSessionEngineerPayout(sessionId, managerId, paid, paidOn) {
   db().prepare("UPDATE session_engineers SET worker_paid = ?, worker_paid_date = ? WHERE session_id = ? AND manager_id = ?").run(p, p ? (paidOn || todayYmd()) : null, Number(sessionId), Number(managerId));
 }
 
-/** 세션 캘린더 참석자 이메일 — 프로젝트 매니저(project.manager_id)·예약담당자(booker_name)·담당엔지니어(전원, 다대다)의 이메일(중복·빈값 제거). */
+/** 세션 캘린더 참석자 이메일 — 프로젝트 매니저(project.manager_id)·예약담당자(booker_id)·담당엔지니어(전원, 다대다)의 이메일(중복·빈값 제거). */
 function sessionAttendeeEmails(session, project) {
   const d = db();
   const emails = new Set();
@@ -275,9 +252,9 @@ function sessionAttendeeEmails(session, project) {
     const e = row && row.email ? String(row.email).trim() : "";
     if (e && /^\S+@\S+\.\S+$/.test(e)) emails.add(e);
   };
-  const byName = d.prepare("SELECT email FROM project_managers WHERE name = ? AND email IS NOT NULL AND TRIM(email) <> '' LIMIT 1");
-  if (project && project.manager_id) add(d.prepare("SELECT email FROM project_managers WHERE id = ?").get(project.manager_id));
-  if (session.booker_name) add(byName.get(session.booker_name));
+  const byId = d.prepare("SELECT email FROM project_managers WHERE id = ?");
+  if (project && project.manager_id) add(byId.get(project.manager_id));
+  if (session.booker_id) add(byId.get(session.booker_id));
   for (const eng of listSessionEngineers(session.id)) add(eng);
   return [...emails];
 }
@@ -433,8 +410,6 @@ function createSession(user, projectId, input = {}) {
   if (f.session_type === "작업 대관") {
     engineerAssignments.forEach((a) => { a.rate = 0; });
   }
-  const firstEngineer = engineerAssignments.length ? db().prepare("SELECT name FROM project_managers WHERE id = ?").get(engineerAssignments[0].id) : null;
-  f.engineer_name = firstEngineer ? firstEngineer.name : null; // 첫 엔지니어 이름(레거시 컬럼 동기화)
   assertNoSessionConflict(f, null, conflictOverride(input));
   // 세션 행 + 다대다 디렉터·엔지니어를 한 트랜잭션으로 — 중간 실패 시 반쪽 세션(디렉터·엔지니어 없는)이 남지 않게.
   // withTx: 바깥 트랜잭션(`/new` — 프로젝트 자동 생성과 한 묶음) 안이면 그쪽이 커밋·롤백한다.
@@ -443,8 +418,8 @@ function createSession(user, projectId, input = {}) {
   withTx(() => {
     const info = d
       .prepare(
-        `INSERT INTO sessions (project_id, session_type, session_date, all_day, end_date, start_time, end_time, booker_name, engineer_name, status, room_id, location, location_label, director_party_id, memo)
-         VALUES (@project_id, @session_type, @session_date, @all_day, @end_date, @start_time, @end_time, @booker_name, @engineer_name, @status, @room_id, @location, @location_label, @director_party_id, @memo)`
+        `INSERT INTO sessions (project_id, session_type, session_date, all_day, end_date, start_time, end_time, booker_id, booker_name, engineer_id, engineer_name, status, room_id, location, location_label, director_party_id, memo)
+         VALUES (@project_id, @session_type, @session_date, @all_day, @end_date, @start_time, @end_time, @booker_id, @booker_name, @engineer_id, @engineer_name, @status, @room_id, @location, @location_label, @director_party_id, @memo)`
       )
       .run({ project_id: project.id, ...f });
     newId = info.lastInsertRowid;
@@ -467,8 +442,6 @@ function updateSession(user, sessionId, input = {}) {
   if (f.session_type === "작업 대관") {
     engineerAssignments.forEach((a) => { a.rate = 0; });
   }
-  const firstEngineer = engineerAssignments.length ? db().prepare("SELECT name FROM project_managers WHERE id = ?").get(engineerAssignments[0].id) : null;
-  f.engineer_name = firstEngineer ? firstEngineer.name : null; // 첫 엔지니어 이름(레거시 컬럼 동기화)
   assertNoSessionConflict(f, s.id, conflictOverride(input));
   // UPDATE + 디렉터·엔지니어 교체를 한 트랜잭션으로(디렉터·엔지니어만 지워지고 세션은 옛값으로 남는 반쪽 갱신 방지).
   const d = db();
@@ -477,7 +450,7 @@ function updateSession(user, sessionId, input = {}) {
     d
       .prepare(
         `UPDATE sessions SET session_type=@session_type, session_date=@session_date, all_day=@all_day, end_date=@end_date, start_time=@start_time,
-         end_time=@end_time, booker_name=@booker_name, engineer_name=@engineer_name, status=@status,
+         end_time=@end_time, booker_id=@booker_id, booker_name=@booker_name, engineer_id=@engineer_id, engineer_name=@engineer_name, status=@status,
          room_id=@room_id, location=@location, location_label=@location_label, director_party_id=@director_party_id,
          memo=@memo WHERE id=@id`
       )
@@ -672,7 +645,6 @@ function getSessionCard(_user, id) {
 }
 
 module.exports = {
-  syncSessionEngineerName,
   listSessionsForProject,
   getSessionForUser,
   sessionAttendeeEmails,

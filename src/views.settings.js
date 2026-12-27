@@ -2,6 +2,7 @@
 
 /** 관리(/settings) 렌더 — 환경설정·콘텐츠·담당자·시스템 탭 섹션 + 행 렌더러. src/routes/settings.routes.js에서 분리(2026-07-09, views.sessions.js·views.invoices.js 컨벤션). */
 
+const { bookerOptions } = require("./views.sessions"); // 목록에 없는 값 보존까지 세션 폼과 같은 옵션
 const { db } = require("./db");
 const { isChief } = require("./auth");
 const { config, ROLES, ROLE_LABELS } = require("./config");
@@ -328,10 +329,7 @@ function bookingDefaultsSection() {
         <div>
           <label class="label mb-0 text-xs">예약 담당자 <span class="font-normal text-muted">(세션 예약 폼에서 기본 선택)</span><select class="input mt-0.5 block py-1.5 text-sm" name="default_booker">
             <option value="">지정 안 함</option>
-            ${/* 🔒 비활성 담당자가 기본 예약 담당자로 남아 있으면 목록에 없다 → 보존 옵션(2026-08-02 전수 점검).
-                  없으면 이 화면(예약 기본값은 통합 저장 폼)을 저장하는 것만으로 설정이 조용히 비워진다. */""}
-            ${cur && !managers.some((m) => m.name === cur) ? `<option value="${esc(cur)}" selected>${esc(cur)} (목록에 없음)</option>` : ""}
-            ${managers.map((m) => `<option value="${esc(m.name)}" ${m.name === cur ? "selected" : ""}>${esc(m.name)}</option>`).join("")}
+            ${bookerOptions(managers, cur)}
           </select></label>
         </div>
         <div>

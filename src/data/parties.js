@@ -751,7 +751,7 @@ function listTasksForWorker(worker) {
 
 /**
  * 외주 작업자가 담당한 세션 — 참여 내역(2026-07-06 사용자 리포트: 작업 참여는 뜨는데 세션 참여가 안 뜸).
- * 매칭: 다대다 session_engineers(manager_id) 우선 + 레거시 engineer_name 폴백(DISTINCT로 중복 제거).
+ * 매칭: 다대다 session_engineers(manager_id) 우선 + 대표 엔지니어(engineer_id, DISTINCT로 중복 제거).
  * 세션은 worker_rate/정산 개념이 없어(스튜디오 자체 예약) 참고용 목록으로만 노출, 지급 처리 대상 아님.
  */
 function listSessionsForWorker(worker) {
@@ -767,10 +767,10 @@ function listSessionsForWorker(worker) {
        JOIN projects p ON p.id = s.project_id
        LEFT JOIN session_engineers se ON se.session_id = s.id AND se.manager_id = @id
        WHERE se.manager_id IS NOT NULL
-          OR s.engineer_name = @name
+          OR s.engineer_id = @id
        ORDER BY s.session_date DESC, s.id DESC`
     )
-    .all({ id: worker.id, name: worker.name });
+    .all({ id: worker.id });
 }
 
 /** 외주 작업 지급 처리/해제(정산). paidOn(YYYY-MM-DD)을 주면 그 날짜로 소급 기록(일괄 지급의 실제 이체일, 2026-07-09). */

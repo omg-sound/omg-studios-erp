@@ -40,7 +40,7 @@ function myTodo(user) {
   if (!me) return null;
   const d = db();
   const today = todayYmd();
-  // 내 담당 다가오는 세션: 다대다 배정(session_engineers) 또는 레거시 첫 엔지니어(engineer_name), 취소 아님·오늘 이후.
+  // 내 담당 다가오는 세션: 다대다 배정(session_engineers) 또는 대표 엔지니어(engineer_id), 취소 아님·오늘 이후.
   const sessions = d
     .prepare(
       `SELECT DISTINCT s.id, s.session_date, s.session_type, s.all_day, s.start_time,
@@ -48,12 +48,12 @@ function myTodo(user) {
          FROM sessions s
          JOIN projects p ON p.id = s.project_id
          LEFT JOIN session_engineers se ON se.session_id = s.id
-        WHERE (se.manager_id = @id OR s.engineer_name = @name)
+        WHERE (se.manager_id = @id OR s.engineer_id = @id)
           AND s.status <> '취소' AND s.session_date >= @today
         ORDER BY s.session_date ASC, s.start_time ASC, s.id ASC
         LIMIT 6`
     )
-    .all({ id: me.id, name: me.name, today });
+    .all({ id: me.id, today });
   return { name: me.name, sessions };
 }
 

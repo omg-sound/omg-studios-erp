@@ -64,10 +64,10 @@ test("myTodo: 존재하지 않는 user·빈 user는 null", () => {
   assert.equal(myTodo({}), null);
 });
 
-test("myTodo: 레거시 engineer_name(다대다 배정 없음)도 내 세션으로 잡힌다", () => {
-  const s2 = D.prepare("INSERT INTO sessions (project_id, session_type, session_date, status, engineer_name) VALUES (?, '믹싱', '2099-02-02', '예정', '김엔지')").run(proj).lastInsertRowid;
+test("myTodo: 대표 엔지니어(다대다 배정 없음)도 내 세션으로 잡힌다", () => {
+  const s2 = D.prepare("INSERT INTO sessions (project_id, session_type, session_date, status, engineer_id) VALUES (?, '믹싱', '2099-02-02', '예정', (SELECT id FROM project_managers WHERE user_id = 1))").run(proj).lastInsertRowid;
   const t = myTodo({ id: 1 });
-  assert.ok(t.sessions.some((x) => x.id === s2), "engineer_name 매칭 세션 포함");
+  assert.ok(t.sessions.some((x) => x.id === s2), "engineer_id 매칭 세션 포함");
 });
 
 // ── 대표의 '내 할 일' = 계산서 발행 · 입금 확인(2026-08-02 사용자 결정) ──

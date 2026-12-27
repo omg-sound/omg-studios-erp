@@ -52,7 +52,7 @@ test("revenueSummary: 세션 청구 라인의 session_engineers.worker_rate도 �
   const proj = db().prepare("INSERT INTO projects (title, project_type, rate) VALUES ('SP', 'task', 0)").run().lastInsertRowid;
   const mgr = db().prepare("INSERT INTO project_managers (name) VALUES ('세션엔지')").run().lastInsertRowid;
   const sess = db()
-    .prepare("INSERT INTO sessions (project_id, session_type, session_date, engineer_name, status) VALUES (?, '녹음', '2026-11-05', '세션엔지', '완료')")
+    .prepare("INSERT INTO sessions (project_id, session_type, session_date, engineer_name, status, engineer_id) VALUES (?, '녹음', '2026-11-05', '세션엔지', '완료', (SELECT id FROM project_managers WHERE name = '세션엔지'))")
     .run(proj).lastInsertRowid;
   db().prepare("INSERT INTO session_engineers (session_id, manager_id, worker_rate) VALUES (?, ?, ?)").run(sess, mgr, 40000);
   const inv = db()
@@ -73,7 +73,7 @@ test("revenueSummary/revenueTax/revenueByStaff/revenueForStaff: 한 세션이 �
   const proj = db().prepare("INSERT INTO projects (title, project_type, rate) VALUES ('MP', 'task', 0)").run().lastInsertRowid;
   const mgr = db().prepare("INSERT INTO project_managers (name) VALUES ('다라인엔지')").run().lastInsertRowid;
   const sess = db()
-    .prepare("INSERT INTO sessions (project_id, session_type, session_date, engineer_name, status) VALUES (?, '녹음', '2026-12-05', '다라인엔지', '완료')")
+    .prepare("INSERT INTO sessions (project_id, session_type, session_date, engineer_name, status, engineer_id) VALUES (?, '녹음', '2026-12-05', '다라인엔지', '완료', (SELECT id FROM project_managers WHERE name = '다라인엔지'))")
     .run(proj).lastInsertRowid;
   db().prepare("INSERT INTO session_engineers (session_id, manager_id, worker_rate) VALUES (?, ?, ?)").run(sess, mgr, 200000);
   const inv = db()
@@ -105,7 +105,7 @@ test("revenueYears: 발행 청구서가 있는 년 내림차순", () => {
   for (let k = 1; k < ys.length; k++) assert.ok(ys[k - 1] >= ys[k], "내림차순");
 });
 
-test("revenueByStaff: 작업(engineer_id)+세션(engineer_name) 매출·순이익·건수, 기간·공급가", () => {
+test("revenueByStaff: 작업(engineer_id)+세션 매출·순이익·건수, 기간·공급가", () => {
   // 담당자(하우스) 생성 — user_id는 users FK라 실제 사용자 행이 필요(브리프 원안의 하드코딩 1은 FK 위반)
   const u = db().prepare("INSERT INTO users (email, role, name) VALUES ('staff-rbs@test.com', 'staff', '김엔지')").run().lastInsertRowid;
   const mgr = db().prepare("INSERT INTO project_managers (name, active, user_id) VALUES ('김엔지', 1, ?)").run(u).lastInsertRowid;
@@ -141,7 +141,7 @@ test("revenueByStaff/revenueForStaff: 다인 세션은 리드 엔지니어에게
   const lead = db().prepare("INSERT INTO project_managers (name) VALUES ('리드엔지')").run().lastInsertRowid;
   const co = db().prepare("INSERT INTO project_managers (name) VALUES ('공동엔지')").run().lastInsertRowid;
   const sess = db()
-    .prepare("INSERT INTO sessions (project_id, session_type, session_date, engineer_name, status) VALUES (?, '녹음', '2026-12-05', '리드엔지', '완료')")
+    .prepare("INSERT INTO sessions (project_id, session_type, session_date, engineer_name, status, engineer_id) VALUES (?, '녹음', '2026-12-05', '리드엔지', '완료', (SELECT id FROM project_managers WHERE name = '리드엔지'))")
     .run(proj).lastInsertRowid;
   db().prepare("INSERT INTO session_engineers (session_id, manager_id, worker_rate) VALUES (?, ?, ?)").run(sess, lead, 10000);
   db().prepare("INSERT INTO session_engineers (session_id, manager_id, worker_rate) VALUES (?, ?, ?)").run(sess, co, 20000);
@@ -168,7 +168,7 @@ test("revenueForStaff: 세션 행 payout — 다인 세션 전액을 리드가 �
   const proj = db().prepare("INSERT INTO projects (title, project_type, rate) VALUES ('PD', 'task', 0)").run().lastInsertRowid;
   const lead = db().prepare("INSERT INTO project_managers (name) VALUES ('지급리드')").run().lastInsertRowid;
   const co = db().prepare("INSERT INTO project_managers (name) VALUES ('지급공동')").run().lastInsertRowid;
-  const sess = db().prepare("INSERT INTO sessions (project_id, session_type, session_date, engineer_name, status) VALUES (?, '녹음', '2026-08-08', '지급리드', '완료')").run(proj).lastInsertRowid;
+  const sess = db().prepare("INSERT INTO sessions (project_id, session_type, session_date, engineer_name, status, engineer_id) VALUES (?, '녹음', '2026-08-08', '지급리드', '완료', (SELECT id FROM project_managers WHERE name = '지급리드'))").run(proj).lastInsertRowid;
   db().prepare("INSERT INTO session_engineers (session_id, manager_id, worker_rate) VALUES (?, ?, ?)").run(sess, lead, 10000);
   db().prepare("INSERT INTO session_engineers (session_id, manager_id, worker_rate) VALUES (?, ?, ?)").run(sess, co, 20000);
   const inv = db().prepare("INSERT INTO invoices (project_id, payer_id, title, amount, tax_amount, status, issued_date) VALUES (?, ?, 'PT', 220000, 20000, '발행', '2026-08-08')").run(proj, payer).lastInsertRowid;
@@ -299,7 +299,7 @@ test("revenueByStaff: last_issued = 작업·세션 중 최신 발행일", () => 
   const inv1 = db().prepare("INSERT INTO invoices (project_id, payer_id, title, amount, tax_amount, status, issued_date) VALUES (?, ?, 'S1', 110000, 10000, '발행', '2026-02-01')").run(proj, payer).lastInsertRowid;
   db().prepare("INSERT INTO invoice_items (invoice_id, task_id, description, quantity, unit_price, amount) VALUES (?, ?, 'Mixing', 1, 100000, 100000)").run(inv1, task);
   // 세션 라인(발행 2026-09-09) — 이쪽이 더 최신
-  const sess = db().prepare("INSERT INTO sessions (project_id, session_type, session_date, engineer_name, status) VALUES (?, '녹음', '2026-09-09', '최근엔지', '완료')").run(proj).lastInsertRowid;
+  const sess = db().prepare("INSERT INTO sessions (project_id, session_type, session_date, engineer_name, status, engineer_id) VALUES (?, '녹음', '2026-09-09', '최근엔지', '완료', (SELECT id FROM project_managers WHERE name = '최근엔지'))").run(proj).lastInsertRowid;
   const inv2 = db().prepare("INSERT INTO invoices (project_id, payer_id, title, amount, tax_amount, status, issued_date) VALUES (?, ?, 'S2', 220000, 20000, '발행', '2026-09-09')").run(proj, payer).lastInsertRowid;
   db().prepare("INSERT INTO invoice_items (invoice_id, session_id, description, quantity, unit_price, amount) VALUES (?, ?, '녹음', 1, 200000, 200000)").run(inv2, sess);
 
@@ -366,10 +366,10 @@ test("revenueUnattributed: 담당 없는 작업·세션을 모으고, 담당 있
   const taskYes = db().prepare("INSERT INTO track_tasks (project_id, task_type, billing_type, quantity, unit_price, total_price, status, is_invoiced, engineer_id, worker_rate) VALUES (?, 'Mixing','Fixed_Per_Track',1,50000,50000,'Completed',1,?,0)").run(proj, mgr).lastInsertRowid;
   // ③ engineer_name이 빈 세션
   const sessNo = db().prepare("INSERT INTO sessions (project_id, session_type, session_date, engineer_name, status) VALUES (?,'녹음','2026-09-03',NULL,'완료')").run(proj).lastInsertRowid;
-  // ④ engineer_name이 있으나 담당자 마스터에 없는 이름(개명 드리프트 안전망)
-  const sessGhost = db().prepare("INSERT INTO sessions (project_id, session_type, session_date, engineer_name, status) VALUES (?,'녹음','2026-09-04','사라진이름','완료')").run(proj).lastInsertRowid;
+  // ④ 이름은 있으나 담당자 번호가 없는 세션
+  const sessGhost = db().prepare("INSERT INTO sessions (project_id, session_type, session_date, engineer_name, status, engineer_id) VALUES (?, '녹음', '2026-09-04', '사라진이름', '완료', (SELECT id FROM project_managers WHERE name = '사라진이름'))").run(proj).lastInsertRowid;
   // ⑤ 담당 있는 세션(제외돼야 함)
-  const sessYes = db().prepare("INSERT INTO sessions (project_id, session_type, session_date, engineer_name, status) VALUES (?,'녹음','2026-09-05','있는담당','완료')").run(proj).lastInsertRowid;
+  const sessYes = db().prepare("INSERT INTO sessions (project_id, session_type, session_date, engineer_name, status, engineer_id) VALUES (?, '녹음', '2026-09-05', '있는담당', '완료', (SELECT id FROM project_managers WHERE name = '있는담당'))").run(proj).lastInsertRowid;
   // 무할인 정합 청구서: amount = 라인 합(70000+50000+300000+200000+400000=1,020,000), VAT 0 → 공급가=라인 합.
   // (배분식이 i.amount를 읽으므로 실제 데이터처럼 amount가 라인 합과 맞아야 한다 — 옛 코드는 ii.amount만 봐 무관했음.)
   const inv = db().prepare("INSERT INTO invoices (project_id,payer_id,title,amount,tax_amount,status,issued_date) VALUES (?,?,'U',1020000,0,'발행','2026-09-10')").run(proj, payer).lastInsertRowid;
@@ -385,7 +385,7 @@ test("revenueUnattributed: 담당 없는 작업·세션을 모으고, 담당 있
   assert.equal(u.task_cnt, 1, "담당 있는 작업은 제외");
   assert.equal(u.session_cnt, 2, "빈 이름 + 마스터에 없는 이름");
   assert.equal(u.last_issued, "2026-09-10");
-  assert.ok(u.sessions.some((s) => s.id === sessGhost), "개명으로 끊긴 세션도 잡힌다");
+  assert.ok(u.sessions.some((s) => s.id === sessGhost), "번호로 이어지지 않은 세션도 잡힌다");
   assert.ok(!u.sessions.some((s) => s.id === sessYes), "담당 있는 세션은 빠진다");
 });
 

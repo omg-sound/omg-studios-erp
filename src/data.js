@@ -28,6 +28,7 @@ const tracks = require("./data/tracks"); // 트랙/작업 CRUD
 const billingDrafts = require("./data/billing-drafts"); // 청구처별 초안·청구처 추정·참고 금액(개편 6단계)
 const invoicesMod = require("./data/invoices"); // 청구(금액 파생·채번·초안/생성/삭제·목록/통계)
 const dashboard = require("./data/dashboard"); // 대시보드 통계
+const peopleLinks = require("./data/people-links"); // 사람 연결(번호)·이름 변경
 const sessions = require("./data/sessions"); // 세션(스튜디오 일정)
 const workerSummary = require("./data/worker-summary"); // 외주 정산 요약(작업+세션+첨부 합산)
 const search = require("./data/search"); // 전역 통합 검색 집계(searchAll)
@@ -57,6 +58,7 @@ module.exports = {
   ...dashboard, // src/data/dashboard.js
   ...deliverables, // src/data/deliverables.js
   ...studio, // src/data/studio.js
+  ...peopleLinks, // src/data/people-links.js
   ...sessions, // src/data/sessions.js
   ...revenue, // src/data/revenue.js
   ...clientFiles, // src/data/client-files.js

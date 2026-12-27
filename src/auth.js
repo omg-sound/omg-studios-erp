@@ -3,6 +3,7 @@
 const jwt = require("jsonwebtoken");
 const { config } = require("./config");
 const { db } = require("./db");
+const { renameStaff } = require("./data/people-links"); // db만 의존 — 순환 없음
 const { logAccessDaily, clientIp } = require("./lib/audit"); // 접속 기록(하루 첫 1건, fail-safe)
 const { deviceLabel } = require("./lib/user-agent"); // 기기 이름(브라우저/OS)
 
@@ -110,7 +111,8 @@ function syncUserToManager(user) {
     return;
   }
   if (existing) {
-    db().prepare("UPDATE project_managers SET name = ?, email = ?, active = 1 WHERE id = ?").run(name, user.email || null, existing.id);
+    db().prepare("UPDATE project_managers SET email = ?, active = 1 WHERE id = ?").run(user.email || null, existing.id);
+    if (existing.name !== name) renameStaff(existing.id, name); // 이름은 세션·작업·연락처까지 함께(개편 8단계)
   } else {
     db().prepare("INSERT INTO project_managers (name, email, active, user_id) VALUES (?, ?, 1, ?)").run(name, user.email || null, user.id);
   }

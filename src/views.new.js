@@ -127,7 +127,7 @@ function newPage({ type, project, title = "", values = {}, ret = "", dupRows = [
   const body = type === "task"
     ? taskFields({ values, managers, projectInfoHtml, projectSummary })
     : sessionBookingFields(
-        { session_date: values.session_date || todayYmd(), start_time: values.start_time, end_time: values.end_time, end_date: values.end_date, all_day: values.all_day === "1" ? 1 : 0, session_type: values.session_type, room_id: values.room_id ? Number(values.room_id) : undefined, booker_name: values.booker_name, memo: values.memo },
+        { session_date: values.session_date || todayYmd(), start_time: values.start_time, end_time: values.end_time, end_date: values.end_date, all_day: values.all_day === "1" ? 1 : 0, session_type: values.session_type, room_id: values.room_id ? Number(values.room_id) : undefined, booker_id: values.booker_id, memo: values.memo },
         managers, rooms, defaultBooker, "", optionsRef,
         { projectInfoHtml, projectSummary },
       );

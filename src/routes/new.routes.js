@@ -11,6 +11,7 @@ const {
   listProjects,
   getProjectForUser,
   listProjectManagers,
+  getManagerByUserId,
   listRooms,
   createSession,
   createTasks,
@@ -73,7 +74,7 @@ function renderForm(req, res, { type, project = null, title = "", values = {}, r
     error,
     managers: listProjectManagers(),
     rooms: listRooms({ bookableOnly: true }),
-    defaultBooker: (req.user && req.user.name) || "",
+    defaultBooker: String((getManagerByUserId(req.user.id) || {}).id || ""),
   });
   res.status(status).send(layout({ title: "새로 만들기", user: req.user, current: "/new", body }));
 }

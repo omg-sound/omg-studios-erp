@@ -451,6 +451,9 @@ function init() {
   addColumn("project_managers", "user_id", "INTEGER REFERENCES users(id) ON DELETE SET NULL"); // 하우스 엔지니어(로그인 사용자)와 링크. null=외주 작업자
   addColumn("project_managers", "contact_id", "INTEGER"); // 연동 연락처(contacts.id). null=미연동
   addColumn("sessions", "booker_name", "TEXT"); // 예약 담당자(담당자 마스터에서 선택, 담당 엔지니어와 별개)
+  // 🔒 세션에서 사람을 찾는 것은 이 두 번호다(개편 8단계). engineer_name·booker_name은 표시·검색용 사본.
+  addColumn("sessions", "engineer_id", "INTEGER REFERENCES project_managers(id) ON DELETE SET NULL"); // 대표 엔지니어(세션 매출의 주인)
+  addColumn("sessions", "booker_id", "INTEGER REFERENCES project_managers(id) ON DELETE SET NULL"); // 예약 담당자
   addColumn("sessions", "gcal_event_id", "TEXT"); // 예약 시 자동 생성한 구글 캘린더 일정 id(수정·삭제 추적)
   addColumn("sessions", "gcal_calendar_id", "TEXT"); // 그 일정이 올라간 캘린더 id(룸별 캘린더, 2026-10-22). NULL=스튜디오 캘린더(옛 일정)
   addColumn("sessions", "gcal_sent", "TEXT"); // 마지막으로 구글에 보낸(또는 같다고 확인한) 시간 — calendar.timesKey 형식. NULL=기록 없음(개편 7단계)
@@ -952,11 +955,52 @@ function init() {
 
   // 단가표·촬영 구간·곡 테이블과 쓰지 않는 컬럼 삭제(개편 4단계 — docs/redesign/04-cleanup.md). 맨 끝에 둔다.
   redesignCleanup(d);
+  linkSessionPeople(d);
 
   // ── 후속 단계 테이블 자리(스키마만; 아직 미사용) ──
   // invoice_items / payments (라인아이템·입금 이력 분리가 필요해지면)
 
   return d;
+}
+
+/**
+ * people_links_v1 — 개편 8단계(docs/redesign/08-people-links.md §4). 세션의 이름 글자를 담당자 번호로 1회 연결.
+ * 🔒 한 명으로 정해질 때만 잇는다. 정해지지 않으면 비워 둔다(매출은 '미귀속'에 보인다).
+ */
+function linkSessionPeople(d) {
+  if (getState("people_links_v1")) return;
+  d.exec("BEGIN IMMEDIATE;");
+  try {
+    const managers = d.prepare("SELECT id, name FROM project_managers").all();
+    const nameOf = new Map(managers.map((m) => [m.id, m.name]));
+    const only = (ids) => (ids.length === 1 ? ids[0] : null);
+    const byName = (name) => (name ? only(managers.filter((m) => m.name === name).map((m) => m.id)) : null);
+    const assigned = new Map();
+    for (const r of d.prepare("SELECT session_id, manager_id FROM session_engineers").all()) {
+      if (!assigned.has(r.session_id)) assigned.set(r.session_id, []);
+      assigned.get(r.session_id).push(r.manager_id);
+    }
+    const setEng = d.prepare("UPDATE sessions SET engineer_id = ?, engineer_name = ? WHERE id = ?");
+    const setBook = d.prepare("UPDATE sessions SET booker_id = ? WHERE id = ?");
+    const n = { eng: 0, engNone: 0, book: 0, bookNone: 0 };
+    for (const s of d.prepare("SELECT id, engineer_name, booker_name FROM sessions").all()) {
+      const ids = assigned.get(s.id) || [];
+      const eng = only(ids.filter((id) => nameOf.get(id) === s.engineer_name)) || only(ids) || (ids.length ? null : byName(s.engineer_name));
+      if (eng) { setEng.run(eng, nameOf.get(eng), s.id); n.eng++; } else if (s.engineer_name || ids.length) n.engNone++;
+      const book = byName(s.booker_name);
+      if (book) { setBook.run(book, s.id); n.book++; } else if (s.booker_name) n.bookNone++;
+    }
+    const def = getState("default_booker");
+    if (def) { const id = byName(def); setState("default_booker", id ? String(id) : `name:${def}`); }
+    setState("people_links_v1", "done");
+    d.exec("COMMIT;");
+    if (n.eng + n.engNone + n.book + n.bookNone) {
+      console.log(`[migrate people_links_v1] 세션 담당 엔지니어 ${n.eng}건 연결(못 정함 ${n.engNone}) · 예약 담당자 ${n.book}건 연결(못 정함 ${n.bookNone})`);
+    }
+  } catch (e) {
+    try { d.exec("ROLLBACK;"); } catch (_e) { /* noop */ }
+    throw new Error(`[migrate people_links_v1] 실패 — 롤백함, 기동 중단: ${e && e.message}`);
+  }
 }
 
 /**

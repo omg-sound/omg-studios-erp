@@ -5,7 +5,7 @@
 const { config, SESSION_TYPES, RENTAL_SESSION_TYPES, SESSION_STATUS_BADGE } = require("./config");
 const { esc, formatKRW, emptyState, detailsChevron, explain, dirtyActionRow, personCombo, personComboOptionsScript, personComboCompanyScript, personLabel, dateCombo } = require("./views");
 const { formatYmdShort, ddayLabel, todayYmd, minutesBetween, durationKo, calendarMonthCells } = require("./lib/date");
-const { listRooms, getRoom, getDefaultBooker, getProMinutes, contactOptions, partyOptions, listSessionDirectors, listSessionEngineers, listProjectManagers } = require("./data");
+const { listRooms, getRoom, getDefaultBooker, bookerRef, resolveBookerRef, getProMinutes, contactOptions, partyOptions, listSessionDirectors, listSessionEngineers, listProjectManagers } = require("./data");
 
 /**
  * 룸 목록 보장 — 인자로 받으면 그대로, 아니면 **예약 대상 장소**만 조회(폴백).
@@ -39,20 +39,22 @@ function roomSelect(rooms, currentId) {
   return `<select class="input mt-1 block py-1.5 text-sm" name="room_id">${opts.join("")}</select>`;
 }
 
-/** 담당자 마스터 선택지. 현재값이 목록에 없으면 보존용으로 추가. 예약 담당자·담당 엔지니어 공용. */
-function managerOptions(managers, current, placeholder = "담당자 미지정", { allowEmpty = true } = {}) {
-  const names = managers.map((m) => m.name);
-  const out = allowEmpty ? [`<option value="">${esc(placeholder)}</option>`] : []; // allowEmpty=false면 '미지정' 옵션 없음
-  if (current && !names.includes(current)) {
-    out.push(`<option value="${esc(current)}" selected>${esc(current)} (목록에 없음)</option>`);
+/**
+ * 예약 담당자 select 옵션 — 값은 bookerRef(담당자 번호, 모르는 옛 기록은 `name:이름`).
+ * 🔒 목록에 없는 값(비활성·옛 기록)은 보존 옵션으로 남긴다 — 없으면 저장만 해도 다른 사람으로 바뀐다.
+ */
+function bookerOptions(managers, ref) {
+  const cur = String(ref || "");
+  const out = [];
+  if (cur && !managers.some((m) => String(m.id) === cur)) {
+    const { booker_name } = resolveBookerRef(cur);
+    if (booker_name) out.push(`<option value="${esc(cur)}" selected>${esc(booker_name)} (목록에 없음)</option>`);
   }
-  for (const m of managers) {
-    out.push(`<option value="${esc(m.name)}" ${m.name === current ? "selected" : ""}>${esc(m.name)}</option>`);
-  }
+  for (const m of managers) out.push(`<option value="${m.id}" ${String(m.id) === cur ? "selected" : ""}>${esc(m.name)}</option>`);
   return out.join("");
 }
 
-/** 담당 엔지니어 다대다 행의 select 옵션 — value=담당자 마스터 id(이름 기반 managerOptions와 구분, 동명이인·이름변경에도 안전).
+/** 담당 엔지니어 다대다 행의 select 옵션 — value=담당자 마스터 id(동명이인·이름변경에도 안전).
  *  data-external=외주 작업자(user_id 없음)면 1 — app.js가 그 행의 지급단가 칸 토글(작업 폼 engineerSelect와 동일 규칙). */
 function managerOptionsById(managers, selectedId) {
   const cur = selectedId == null ? "" : String(selectedId);
@@ -259,7 +261,7 @@ function sessionBookingFields(s, managers, rooms, defaultBooker = "", pmName = "
           <div class="text-sm font-medium">${esc(pmName)}</div>
           <p class="mt-0.5 text-xs text-muted">프로젝트 담당 — 표기만</p>
         </div>` : ""}
-        <div><label class="label-sm mb-0">예약 담당자<select class="input mt-1 block py-1.5 text-sm" name="booker_name">${managerOptions(managers, s.booker_name || defaultBooker || getDefaultBooker() || "", "", { allowEmpty: false })}</select></label></div>
+        <div><label class="label-sm mb-0">예약 담당자<select class="input mt-1 block py-1.5 text-sm" name="booker_id">${bookerOptions(managers, bookerRef(s) || defaultBooker || getDefaultBooker())}</select></label></div>
         ${engineerField}
       </div>
     </div>
@@ -631,4 +633,4 @@ function sessionCardModal(s, { canEdit = false } = {}) {
     </div>`;
 }
 
-module.exports = { sessionProjectCard, sessionsSection, monthCalendar, sessionBookingFields, sessionCardModal }; // sessionRow·sessionCreateForm은 내부 전용. sessionBookingFields는 UI 상호작용 테스트(test/ui-interactions)가 세션 폼을 단독 마운트하는 용도로만 노출.
+module.exports = { sessionProjectCard, sessionsSection, monthCalendar, sessionBookingFields, sessionCardModal, bookerOptions }; // sessionRow·sessionCreateForm은 내부 전용. sessionBookingFields는 UI 상호작용 테스트(test/ui-interactions)가 세션 폼을 단독 마운트하는 용도로만 노출.
