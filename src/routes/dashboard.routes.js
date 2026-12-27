@@ -1,7 +1,7 @@
 "use strict";
 
 const express = require("express");
-const { requireAuth, canEdit } = require("../auth");
+const { requireAuth, canEdit, isOwner } = require("../auth");
 const { weekSessions, todoList, listProjectManagers, listRooms, getRoom, getManagerByUserId, getSessionForUser, getTaskForUser, getProjectForUser, taskTypeLabel } = require("../data");
 const { layout, flashBanner } = require("../views");
 const { todayPage, madeSession, madeTasks } = require("../views.today");
@@ -30,7 +30,8 @@ router.get("/", requireAuth, (req, res) => {
   const body = todayPage({
     sessions: weekSessions(user),
     todos: todoList(user),
-    composer: canEdit(user)
+    todoFirst: isOwner(user), // 대표는 예약을 넣지 않고 계산서·입금·지급을 처리한다
+    composer: canEdit(user) && !isOwner(user)
       ? composer({ managers: listProjectManagers(), rooms: listRooms({ bookableOnly: true }), me: (getManagerByUserId(user.id) || {}).id || null })
       : "",
     made: madeFrom(user, req.query.made),

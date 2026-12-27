@@ -10,7 +10,7 @@ const assert = require("node:assert");
 const { db, init } = require("../src/db");
 init();
 const { layout, pageHeader } = require("../src/views");
-const { billingTabs } = require("../src/views.billing");
+const { billingTabs, billingHead } = require("../src/views.billing");
 const { sidebarShortcuts } = require("../src/data/dashboard");
 const { runWithTheme } = require("../src/lib/request-theme");
 const { todayYmd } = require("../src/lib/date");
@@ -26,7 +26,36 @@ test("메뉴는 권한대로: 스태프는 외주 정산·매출, 대표는 환�
   assert.equal(keys(page("owner")), "chiopqrsw");
   assert.equal(keys(page("staff")), "cdehiopqs");
   assert.doesNotMatch(billingTabs("inbox", { user: user("staff") }), /\/workers|\/revenue/);
-  assert.match(billingTabs("inbox", { user: user("owner") }), /\/workers[\s\S]*\/revenue/);
+  assert.match(billingTabs("inbox", { user: user("chief") }), /\/workers[\s\S]*\/revenue/);
+});
+
+const menu = (html) => [...html.matchAll(/data-nav-key="\w"[^>]*class="side-link"[^>]*>[\s\S]*?<span>([^<]*)<\/span>/g)].map((m) => m[1]).slice(0, 7);
+
+test("대표 메뉴: 계산서·외주 정산·매출이 앞, 일정·프로젝트·연락처는 뒤 — 다른 역할은 그대로", () => {
+  assert.deepEqual(menu(page("owner")), ["오늘", "계산서", "외주 정산", "매출", "일정", "프로젝트", "연락처"]);
+  assert.deepEqual(menu(page("staff")).slice(0, 5), ["오늘", "일정", "프로젝트", "청구", "연락처"]);
+  assert.doesNotMatch(page("owner"), /data-new-shortcut/);
+  assert.match(page("staff"), /data-new-shortcut/);
+});
+
+test("대표 메뉴의 선택 표시와 위치 이름 — 계산서 아래 화면은 '계산서', 외주 정산·매출은 제 이름", () => {
+  const at = (current, title) => page("owner", { current, title });
+  assert.match(at("/invoices/inbox", "청구 대기"), /<a href="\/invoices\?filter=todo"[^>]*aria-current="page"/);
+  assert.match(at("/invoices/inbox", "청구 대기"), /data-crumb-back>계산서<\/a>/);
+  assert.match(at("/workers", "외주 정산"), /<a href="\/workers"[^>]*aria-current="page"/);
+  assert.doesNotMatch(at("/workers", "외주 정산"), /data-crumb-back/);
+  assert.match(at("/clients", "업체·그룹"), /<a href="\/contacts"[^>]*aria-current="page"/);
+  const head = (a, r) => billingHead(a, { user: user(r) });
+  assert.match(head("revenue", "owner"), /<h1[^>]*>매출<\/h1>/);
+  assert.doesNotMatch(head("revenue", "owner"), /\/invoices\/inbox/);
+  assert.match(head("list", "owner"), /<h1[^>]*>계산서<\/h1>[\s\S]*청구서[\s\S]*청구 대기/);
+  assert.match(head("revenue", "chief"), /<h1[^>]*>청구<\/h1>[\s\S]*\/invoices\/inbox/);
+});
+
+test("보기 모드 대표(실제 치프)도 대표 메뉴를 본다", () => {
+  const html = layout({ title: "x", user: { ...user("owner"), real_role: "chief", view_as: "owner" }, current: "/", body: "" });
+  assert.equal(menu(html)[1], "계산서");
+  assert.match(html, /action="\/viewas"/);
 });
 
 test("탭으로 옮긴 화면은 속한 메뉴가 선택 표시된다", () => {
@@ -64,6 +93,23 @@ test("바로가기: 가까운 일정 순, 취소 제외 · 청구할 것은 지�
   const bill = r.billable.map((x) => x.title);
   assert.ok(bill.includes("지난 일") && !bill.includes("먼 일정"), bill.join());
   assert.deepEqual(sidebarShortcuts(null), { upcoming: [], billable: [] });
+});
+
+test("대표 바로가기: 계산서 미발행 청구서와 미지급 작업자(단가 있는 사람부터)", () => {
+  const D = db();
+  const inv = (t, st, d) => D.prepare("INSERT INTO invoices (title, amount, paid_amount, status, tax_status, issued_date) VALUES (?, 1000, 0, '발행', ?, ?)").run(t, st, d);
+  inv("나중", "계산서 미발행", "2026-02-02"); inv("먼저", "계산서 미발행", "2026-01-02"); inv("발행함", "계산서 발행", "2026-01-01");
+  const p = D.prepare("INSERT INTO projects (title) VALUES ('외주')").run().lastInsertRowid;
+  for (const [n, rate] of [["가단가없음", 0], ["나단가있음", 50000]]) {
+    const w = D.prepare("INSERT INTO project_managers (name, active) VALUES (?, 1)").run(n).lastInsertRowid;
+    D.prepare("INSERT INTO track_tasks (project_id, task_type, status, engineer_id, engineer_name, worker_rate) VALUES (?, 'Mixing', 'Pending', ?, ?, ?)").run(p, w, n, rate);
+  }
+  const r = sidebarShortcuts(user("owner"));
+  assert.deepEqual(r.tax.map((x) => x.title), ["먼저", "나중"]);
+  assert.deepEqual(r.payout.map((x) => x.title), ["나단가있음", "가단가없음"]);
+  assert.deepEqual([r.upcoming, r.billable], [[], []]);
+  let h; runWithTheme({ shortcuts: () => r }, () => { h = page("owner"); });
+  assert.match(h, /계산서 발행할 것[\s\S]*href="\/invoices\?filter=todo"[^>]*>모두 보기<[\s\S]*외주 지급할 것[\s\S]*href="\/workers"[^>]*>모두 보기</);
 });
 
 test("바로가기 묶음 끝에 '모두 보기' — 줄이 없는 묶음은 통째로 없다", () => {

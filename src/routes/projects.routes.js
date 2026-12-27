@@ -150,7 +150,7 @@ router.get("/", requireAuth, (req, res) => {
     list = `<div class="overflow-hidden rounded-lg border border-border/50 bg-surface [&>details:last-child]:border-b-0" data-sort-rows>${projectTableHead()}${cap.shown.map((p) => projectListRow(p, summaries[p.id], { tab, openId, listQuery })).join("")}</div>${cap.more}`;
   }
 
-  const action = canCreate ? newProjectMenu() : "";
+  const action = canCreate ? newProjectMenu(isOwner(req.user)) : "";
 
   const searchBar = searchBox({
     action: "/projects", q, placeholder: "프로젝트 · 아티스트 검색", label: "프로젝트 검색",

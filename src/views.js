@@ -129,6 +129,19 @@ const NAV = [
   { href: "/deliverables", label: "자료 전달", key: "deliverables", navKey: "d", access: "staff", place: "more" },
 ];
 
+// 대표의 주 업무는 계산서와 정산이다. 같은 NAV를 이 순서·이름·자리로 보이고, 일정·프로젝트·연락처는 아래 묶음(look)에 둔다.
+// 권한은 그대로다 — 여기는 자리만 바꾼다. `at` = 화면이 넘기는 current(주소가 달라진 메뉴의 선택 표시용).
+const OWNER_MENU = {
+  "/": {},
+  "/invoices/inbox": { href: "/invoices?filter=todo", label: "계산서" },
+  "/workers": { place: "main", under: null },
+  "/revenue": { place: "main", under: null },
+  "/sessions": { place: "look" },
+  "/projects": { place: "look" },
+  "/contacts": { place: "look" },
+};
+const navAt = (i) => i.at || i.href;
+
 /**
  * '+ 새로 만들기' 메뉴 — 누르면 **세션 / 작업**을 먼저 고른다(2026-10-13 사용자 요청).
  * 이유: 운영 청구 라인이 세션 122·작업 112로 반반인데 세션이 기본이라 작업은 매번 한 번 더 눌러야 했고,
@@ -158,10 +171,10 @@ function newMenu({ ret = "", full = false, shortcut = false } = {}) {
     </details>`;
 }
 
-/** 사이드바 '+ 새로 만들기'(개편 1단계) — 편집 권한자만. 단축키 `n`의 목적지(data-new-shortcut). */
+/** 사이드바 '+ 새로 만들기'(개편 1단계) — 치프·스태프. 단축키 `n`의 목적지(data-new-shortcut). 대표는 프로젝트 목록의 버튼을 쓴다. */
 function newButton(user) {
   const role = user && user.role;
-  if (!(role === "chief" || role === "staff" || role === "owner")) return "";
+  if (!(role === "chief" || role === "staff")) return "";
   return newMenu({ full: true, shortcut: true });
 }
 
@@ -172,7 +185,7 @@ function navItemsFor(user) {
   const isChief = role === "chief";
   const canEditNav = role === "chief" || role === "staff" || role === "owner"; // 편집자(대표 포함, 2026-07-07)
   const isStaffNav = role === "chief" || role === "staff"; // 자료 전달·관리는 대표 숨김
-  return NAV.filter((i) => {
+  const items = NAV.filter((i) => {
     if (i.access === "billing") return canBill;
     if (i.access === "invoice") return canInvoice;
     if (i.access === "chief") return isChief;
@@ -180,6 +193,9 @@ function navItemsFor(user) {
     if (i.access === "staff") return isStaffNav;
     return true; // all
   });
+  if (role !== "owner") return items;
+  const moved = Object.entries(OWNER_MENU).map(([at, o]) => ({ ...items.find((i) => i.href === at), at, ...o }));
+  return moved.concat(items.filter((i) => !OWNER_MENU[i.href]));
 }
 
 const sideIcon = (name) => icon(name, "h-[18px] w-[18px] shrink-0");
@@ -187,23 +203,25 @@ const navAttrs = (i) => ` data-nav-key="${i.navKey}" title="${esc(i.label)} · g
 
 function sidebarLinks(user, current) {
   const items = navItemsFor(user);
-  const here = NAV.find((i) => i.href === current);
+  const here = items.find((i) => navAt(i) === current);
   const active = (here && here.under) || current;
-  const main = items.filter((i) => i.place === "main").map((i) =>
-    `<a href="${i.href}"${navAttrs(i)} class="side-link"${i.href === active ? ' aria-current="page"' : ""}>${sideIcon(i.key)}<span>${esc(i.label)}</span></a>`);
+  const links = (place) => items.filter((i) => i.place === place).map((i) =>
+    `<a href="${i.href}"${navAttrs(i)} class="side-link"${navAt(i) === active ? ' aria-current="page"' : ""}>${sideIcon(i.key)}<span>${esc(i.label)}</span></a>`);
+  const look = links("look");
   // 탭으로 옮긴 화면은 단축키(g o·g w·g r)의 목적지로만 남긴다.
   const tabs = items.filter((i) => i.place === "tab").map((i) => `<a href="${i.href}" data-nav-key="${i.navKey}" hidden></a>`);
-  return main.concat(tabs).join("\n");
+  return links("main").concat(look.length ? `<div class="mt-4">${look.join("\n")}</div>` : [], tabs).join("\n");
 }
 
-/** 왼쪽 메뉴의 바로가기 두 묶음 — 다가오는 일정(날짜)·청구할 것(건수). 자료는 요청 컨텍스트에서 온다(server.js). */
+/** 왼쪽 메뉴의 바로가기 — 다가오는 일정·청구할 것, 대표는 계산서 발행할 것·외주 지급할 것. 자료는 요청 컨텍스트에서 온다(server.js). */
 function sidebarShortcuts() {
-  const { upcoming, billable } = currentShortcuts();
-  const group = (label, rows, all) => (rows.length
+  const { upcoming, billable, tax, payout } = currentShortcuts();
+  const group = (label, rows, all) => (rows && rows.length
     ? `<div class="mt-6"><div class="px-3 pb-1 text-xs text-muted">${label}</div>${rows.map((r) =>
         `<a href="${esc(r.href)}" class="side-link justify-between"><span class="min-w-0 truncate">${esc(r.title)}</span><span class="shrink-0 tabular text-muted">${esc(r.note)}</span></a>`).join("")}<a href="${all}" class="side-link text-muted" aria-label="${label} 모두 보기">모두 보기</a></div>`
     : "");
-  return group("다가오는 일정", upcoming, "/sessions?view=list") + group("청구할 것", billable, "/invoices/inbox");
+  return group("다가오는 일정", upcoming, "/sessions?view=list") + group("청구할 것", billable, "/invoices/inbox")
+    + group("계산서 발행할 것", tax, "/invoices?filter=todo") + group("외주 지급할 것", payout, "/workers");
 }
 
 /** 맨 아래 이름 메뉴 — 설정·장비·자료 전달·보기 모드·테마·로그아웃. */
@@ -241,10 +259,11 @@ function accountMenu(user, current) {
  * 있으면 본문에서 빼내 그 링크를 앞자리에 쓴다 — 같은 길이 두 곳에 보이지 않게.
  */
 const BACK_LINK_RE = /<a href="([^"]*)" data-page-back[^>]*>[\s\S]*?<span>([^<]*)<\/span><\/a>/;
-function topCrumb({ title, current, body }) {
+function topCrumb({ title, current, body, user }) {
   const m = body.match(BACK_LINK_RE);
-  const nav = NAV.find((i) => i.href === current);
-  const root = nav && nav.under ? NAV.find((i) => i.href === nav.under) : nav;
+  const items = navItemsFor(user);
+  const nav = items.find((i) => navAt(i) === current);
+  const root = nav && nav.under ? items.find((i) => navAt(i) === nav.under) : nav;
   // 돌아가기 주소·라벨은 pageHeader가 이미 esc한 HTML이다.
   const parent = m ? { href: m[1], label: m[2] } : root && root.label !== title ? { href: root.href, label: esc(root.label) } : null;
   const html = `${parent ? `<a href="${parent.href}" class="shrink-0 text-muted hover:text-fg" data-crumb-back>${parent.label}</a><span class="text-muted" aria-hidden="true">/</span>` : ""}<span class="min-w-0 truncate">${esc(title)}</span>`;
@@ -268,7 +287,7 @@ const FONT_LINKS = `<link rel="preconnect" href="https://cdn.jsdelivr.net" cross
 // 틀 = 회색 왼쪽 메뉴(고정) + 얇은 상단 줄 + 본문. 메뉴·상단 줄의 위치는 모든 화면이 같다.
 //   wide=true → 목록·표·캘린더(전체 폭) / sheet=true → 본문 + 오른쪽 정보 열 / 기본 → 폼·상세(읽기 폭, 가운데).
 function layout({ title, user, current = "", body, wide = false, sheet = false, recent = null }) {
-  const crumb = user ? topCrumb({ title, current, body }) : null;
+  const crumb = user ? topCrumb({ title, current, body, user }) : null;
   // <html>에 data-theme를 **서버가 첫 페인트에** 렌더(FOUC 방지, 2026-07-21 사용자 리포트 '다크 모드 깜빡').
   // 값은 쿠키(app.js·theme-init.js가 기록)에서 요청 컨텍스트로 온다. 쿠키 없으면 테마 미설정(=OS 추종).
   // theme-init.js는 폴백으로 남아(첫 방문·OS 변경) 쿠키를 다시 맞춘다. 팔레트 축은 2026-07-30 폐지.

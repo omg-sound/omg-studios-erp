@@ -92,8 +92,18 @@ test("🔒 건수 = 도착 화면의 건수", async () => {
 test("🔒 계산서·입금·외주 지급은 치프·대표에게만", async () => {
   const keys = (u) => todoList(u).map((t) => t.key);
   assert.deepEqual(keys(USERS.chief), ["bill", "postprod", "tax", "collect", "payout"]);
-  assert.deepEqual(keys(USERS.owner), keys(USERS.chief));
+  assert.deepEqual(keys(USERS.owner), ["tax", "collect", "payout"], "청구서는 치프·스태프가 만든다");
   assert.deepEqual(keys(USERS.staff), ["bill", "postprod"]);
   const html = (await get("/", "staff")).replace(/<form[^>]*data-composer[\s\S]*?<\/form>/, ""); // 입력 상자의 외주 지급단가 칸은 전원이 적는다
   assert.doesNotMatch(html, /₩|계산서 발행|입금 확인|외주 지급/);
+});
+
+test("대표의 오늘: 입력 상자 없이 처리할 일이 일정보다 먼저, 외주는 단가 없음을 따로 말한다", async () => {
+  const owner = await get("/", "owner"), chief = await get("/");
+  assert.doesNotMatch(owner, /data-composer/);
+  assert.match(chief, /data-composer/);
+  assert.ok(owner.indexOf("처리할 일") < owner.indexOf("data-today-session"));
+  assert.ok(chief.indexOf("처리할 일") > chief.indexOf("data-today-session"));
+  assert.equal(row("payout", USERS.owner).items[0].noRate, 1);
+  assert.equal(row("payout", USERS.owner).count, row("payout").count, "건수는 도착 화면과 같다");
 });

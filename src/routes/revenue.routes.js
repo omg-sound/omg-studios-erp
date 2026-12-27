@@ -3,9 +3,9 @@ const express = require("express");
 const { requireInvoice } = require("../auth");
 const { revenueSummary, revenueByStaff, revenueForStaff, revenueUnattributed, revenueByPayer, revenueForPayer, revenueYears, revenueByType, revenueTax, revenueCsv, listInvoices } = require("../data");
 const { revPeriodControl, revTabs, revOverview, revStaffList, revPayerList, revStaffDetail, revPayerDetail } = require("../views.revenue");
-const { billingTabs } = require("../views.billing");
+const { billingHead } = require("../views.billing");
 const { contactPanes } = require("../views.contacts");
-const { layout, pageHeader, esc } = require("../views");
+const { layout, esc } = require("../views");
 const { todayYmd } = require("../lib/date");
 
 const router = express.Router();
@@ -73,8 +73,7 @@ router.get("/", requireInvoice, (req, res) => {
     content = revOverview({ summary, topStaff, topPayer, byType: revenueByType(period), tax: revenueTax(period), ...period });
   }
   const body = `
-    ${pageHeader({ title: "청구", action: tab === "overview" ? `<a href="/revenue/export.csv?${periodQS(period)}" class="btn-ghost btn-sm">매출 CSV</a>` : "" })}
-    ${billingTabs("revenue", { user: req.user })}
+    ${billingHead("revenue", { user: req.user, action: tab === "overview" ? `<a href="/revenue/export.csv?${periodQS(period)}" class="btn-ghost btn-sm">매출 CSV</a>` : "" })}
     <div class="flex flex-wrap items-start justify-between gap-x-4">${revTabs({ tab, ...period })}${tab === "overview" ? revPeriodControl({ ...period, years, tab }) : ""}</div>
     ${content}`;
   // 세 탭 모두 넓게. 스탭별·업체개인별은 마스터-디테일이라 남는 폭을 상세 패널이 쓴다(contactPanes 내부가

@@ -45,7 +45,7 @@ function todoItem(it) {
   const right = [it.count ? `${it.count}건` : "", it.date ? formatYmdShort(it.date) : "", it.amount ? formatKRW(it.amount) : ""].filter(Boolean).join(" · ");
   return `
         <a href="${esc(it.href)}" class="row-link flex items-baseline justify-between gap-4 rounded px-2 py-1.5 text-sm">
-          <span class="min-w-0 truncate">${esc(it.title)}${it.sub ? ` <span class="text-muted">${esc(it.sub)}</span>` : ""}</span>
+          <span class="min-w-0 truncate">${esc(it.title)}${it.sub ? ` <span class="text-muted">${esc(it.sub)}</span>` : ""}${it.noRate ? ` <span class="text-warning">단가 없음 ${it.noRate}건</span>` : ""}</span>
           <span class="shrink-0 tabular text-muted">${esc(right)}</span>
         </a>`;
 }
@@ -82,16 +82,20 @@ function madeTasks(tasks, projectTitle, typeLabel) {
   return { href: `/projects/${tasks[0].project_id}?tab=tracks`, title: projectTitle, detail: [typeLabel, songs.join(", ")].filter(Boolean).join(" · ") };
 }
 
-function todayPage({ sessions, todos, banner = "", composer = "", made = null }) {
-  return `
-    ${pageHeader({ title: dayLabel(todayYmd()) })}
-    ${composer ? `<div class="mb-8">${composer}${madeLine(made)}</div>` : ""}
-    ${banner}
-    ${scheduleSection(sessions)}
-    <section class="mt-8">
+/** `todoFirst` = 처리할 일을 일정보다 위에(대표). */
+function todayPage({ sessions, todos, banner = "", composer = "", made = null, todoFirst = false }) {
+  const todo = `
+    <section class="${todoFirst ? "mb-8" : "mt-8"}">
       <h2 class="mb-2 px-2 text-sm font-semibold">처리할 일</h2>
       ${todos.length ? todos.map(todoBlock).join("") : `<p class="border-t border-border px-2 py-4 text-sm text-muted">처리할 일이 없습니다.</p>`}
     </section>`;
+  return `
+    ${pageHeader({ title: dayLabel(todayYmd()) })}
+    ${composer ? `<div class="mb-8">${composer}${madeLine(made)}</div>` : ""}
+    ${todoFirst ? todo : ""}
+    ${banner}
+    ${scheduleSection(sessions)}
+    ${todoFirst ? "" : todo}`;
 }
 
 module.exports = { todayPage, madeSession, madeTasks };

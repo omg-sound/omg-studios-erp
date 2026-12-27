@@ -6,7 +6,7 @@
  */
 
 const { db } = require("../db");
-const { canBill, canInvoice } = require("../auth");
+const { canBill, canInvoice, isOwner } = require("../auth");
 const { listInvoices, listBillableItems, invoiceTaxTab, balanceOf } = require("./invoices");
 const { listBillingInbox } = require("./payer-history");
 const { listProjectManagers, getManagerByUserId } = require("./parties");
@@ -31,13 +31,21 @@ function weekSessions(user) {
   });
 }
 
+/** 미지급이 있는 외주 작업자. `payableFirst` = 단가가 있어 바로 지급할 수 있는 사람부터. */
+const unpaidWorkers = (payableFirst = false) => listProjectManagers({ includeInactive: true, externalOnly: true })
+  .map((w) => ({ w, s: workerPayoutSummary(w) }))
+  .filter((x) => x.s.unpaidCount)
+  .sort((a, b) => (payableFirst ? (b.s.unpaidAmt > 0) - (a.s.unpaidAmt > 0) : 0));
+
 /**
  * 처리할 일 — 0건인 종류는 빠진다. 계산서·입금·외주 지급은 처리 권한(치프·대표)이 있는 사람에게만.
+ * 대표에게는 청구할 일(치프·스태프가 만든다)을 빼고, 외주 지급은 바로 지급할 수 있는 작업자부터 보인다.
  * @returns {Array<{key, count, amount?:number, noRate?:number, href, items:Array<{title, sub?:string, date?:string, count?:number, amount?:number, href}>}>}
  */
 function todoList(user) {
   const out = [];
-  if (canBill(user)) {
+  const owner = isOwner(user);
+  if (canBill(user) && !owner) {
     const href = "/invoices/inbox";
     const r = listBillingInbox(user);
     const projects = r.groups.filter((g) => g.due.length)
@@ -57,13 +65,12 @@ function todoList(user) {
     };
     out.push({ key: "tax", ...group("todo", (i) => Number(i.amount) || 0) });
     out.push({ key: "collect", ...group("done", balanceOf) });
-    const workers = listProjectManagers({ includeInactive: true, externalOnly: true })
-      .map((w) => ({ w, s: workerPayoutSummary(w) }))
-      .filter((x) => x.s.unpaidCount);
+    const workers = unpaidWorkers(owner);
+    const noRate = (s) => s.items.filter((i) => !i.rate).length;
     const sum = (f) => workers.reduce((n, x) => n + f(x.s), 0);
     out.push({
-      key: "payout", count: sum((s) => s.unpaidCount), amount: sum((s) => s.unpaidAmt), noRate: sum((s) => s.items.filter((i) => !i.rate).length), href: "/workers",
-      items: workers.map(({ w, s }) => ({ title: w.name, count: s.unpaidCount, amount: s.unpaidAmt, href: `/workers/${w.id}` })),
+      key: "payout", count: sum((s) => s.unpaidCount), amount: sum((s) => s.unpaidAmt), noRate: sum(noRate), href: "/workers",
+      items: workers.map(({ w, s }) => ({ title: w.name, count: s.unpaidCount, amount: s.unpaidAmt, noRate: owner ? noRate(s) : 0, href: `/workers/${w.id}` })),
     });
   }
   return out.filter((t) => t.count).map((t) => ({ ...t, items: t.items.slice(0, PREVIEW) }));
@@ -71,9 +78,15 @@ function todoList(user) {
 
 const SHORTCUTS = 5; // 왼쪽 메뉴의 묶음마다 보일 줄 수
 
-/** 왼쪽 메뉴의 바로가기 — 일정이 가까운 프로젝트와, 이미 한 일 중 청구가 안 된 프로젝트(오래된 것부터). */
+/** 왼쪽 메뉴의 바로가기 — 일정이 가까운 프로젝트와, 이미 한 일 중 청구가 안 된 프로젝트(오래된 것부터). 대표는 계산서 발행할 청구서와 지급할 작업자. */
 function sidebarShortcuts(user) {
   if (!user) return { upcoming: [], billable: [] };
+  if (isOwner(user)) {
+    const tax = listInvoices(user, {}).filter((i) => invoiceTaxTab(i) === "todo").reverse().slice(0, SHORTCUTS)
+      .map((i) => ({ title: i.title, note: i.issued_date ? formatYmdShort(i.issued_date) : "", href: `/invoices/${i.id}?return=${encodeURIComponent("/invoices?filter=todo")}` }));
+    const payout = unpaidWorkers(true).slice(0, SHORTCUTS).map(({ w, s }) => ({ title: w.name, note: String(s.unpaidCount), href: `/workers/${w.id}` }));
+    return { upcoming: [], billable: [], tax, payout };
+  }
   const upcoming = db().prepare(
     `SELECT p.id, p.title, MIN(s.session_date) AS date FROM sessions s JOIN projects p ON p.id = s.project_id
      WHERE s.session_date >= ? AND s.status <> '취소' GROUP BY p.id ORDER BY date, MIN(s.start_time), p.id LIMIT ?`

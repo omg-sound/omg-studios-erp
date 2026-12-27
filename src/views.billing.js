@@ -7,23 +7,30 @@
  */
 
 const { esc, pageHeader, dateCombo, payerCombo, emptyState, tabBar, detailsChevron } = require("./views");
-const { canInvoice } = require("./auth");
+const { canInvoice, isOwner } = require("./auth");
 const { clientOptions, contactOptions, payerDocMeta, peekInvoiceNumber } = require("./data");
 const { docNumberWithType, DOC_TYPES } = require("./config");
 const { formatYmdShort, todayYmd } = require("./lib/date");
 
-/** '청구' 메뉴의 탭 — 외주 정산·매출은 볼 수 있는 사람(치프·대표)에게만. */
+/** '청구' 메뉴의 탭 — 외주 정산·매출은 치프에게만(대표는 왼쪽 메뉴에 따로 있고, 청구서가 앞이다). */
 const BILLING_TABS = { inbox: "/invoices/inbox", list: "/invoices", workers: "/workers", revenue: "/revenue" };
 function billingTabs(active, { user = null, count = null } = {}) {
+  const inbox = { key: "inbox", label: `청구 대기${count != null ? ` ${count}` : ""}` };
+  const list = { key: "list", label: "청구서" };
   return tabBar({
-    tabs: [
-      { key: "inbox", label: `청구 대기${count != null ? ` ${count}` : ""}` },
-      { key: "list", label: "청구서" },
-      ...(canInvoice(user) ? [{ key: "workers", label: "외주 정산" }, { key: "revenue", label: "매출" }] : []),
-    ],
+    tabs: isOwner(user) ? [list, inbox] : [inbox, list, ...(canInvoice(user) ? [{ key: "workers", label: "외주 정산" }, { key: "revenue", label: "매출" }] : [])],
     activeKey: active,
     hrefFn: (k) => BILLING_TABS[k],
   });
+}
+
+/** 청구서 목록·청구 대기를 묶어 부르는 이름 — 메뉴 이름과 같아야 한다(대표 '계산서'). */
+const billingName = (user) => (isOwner(user) ? "계산서" : "청구");
+
+/** 청구 대기·청구서·외주 정산·매출 화면의 머리. 대표의 외주 정산·매출은 자기 메뉴라 탭 없이 제 이름으로 연다. */
+function billingHead(active, { user = null, count = null, action = "" } = {}) {
+  const own = isOwner(user) ? { workers: "외주 정산", revenue: "매출" }[active] : "";
+  return pageHeader({ title: own || billingName(user), action }) + (own ? "" : billingTabs(active, { user, count }));
 }
 
 const PAYER_MISSING_LABEL = { PAYER_TAX_INFO_REQUIRED: "사업자등록번호 없음", PAYER_CASH_RECEIPT_REQUIRED: "현금영수증·사업자 번호 없음" };
@@ -75,8 +82,7 @@ function inboxPage({ groups, count, postprod = [], filters = {}, ret = "/invoice
   const project = filters.projectId ? `<input type="hidden" name="project" value="${Number(filters.projectId)}" />` : "";
   const empty = filters.q ? "검색 결과가 없습니다." : "청구할 항목이 없습니다.";
   return `
-    ${pageHeader({ title: "청구" })}
-    ${billingTabs("inbox", { user, count })}
+    ${billingHead("inbox", { user, count })}
     <form method="get" action="/invoices/inbox" class="flex flex-wrap items-center gap-x-4 gap-y-2">
       ${project}
       <input class="input min-w-[12rem] flex-1" type="search" name="q" value="${esc(filters.q || "")}" placeholder="검색" aria-label="프로젝트·아티스트·회사 검색" autocomplete="off" />
@@ -154,7 +160,7 @@ function composeLine(l, ref) {
  *   ret = 연 화면(프로젝트·청구 대기) — 취소하면 돌아가고 발행 뒤 뒤로 링크가 된다
  *   refs = lastAmounts 결과(참고 금액, 청구처를 알 때만)
  */
-function composePage({ lines, projects, values = {}, error = "", skipped = 0, refs = {}, ret = "" }) {
+function composePage({ lines, projects, values = {}, error = "", skipped = 0, refs = {}, ret = "", user = null }) {
   const payerId = Number(values.client_id) || Number(values.payer_contact_id) || null;
   const issued = values.issued_date || todayYmd();
   const one = projects.length === 1 ? projects[0] : null;
@@ -163,7 +169,7 @@ function composePage({ lines, projects, values = {}, error = "", skipped = 0, re
   const preview = (t) => `<button class="btn-ghost btn-xs" type="submit" formmethod="get" formaction="/invoices/preview/${encodeURIComponent(t)}/${encodeURIComponent(docNumberWithType(base, t))}.pdf" formtarget="_blank">${esc(t)}</button>`;
   const back = ret || "/invoices/inbox";
   return `
-    ${pageHeader({ title: "청구서 작성", back: { href: back, label: back.startsWith("/projects/") ? "프로젝트" : "청구" } })}
+    ${pageHeader({ title: "청구서 작성", back: { href: back, label: back.startsWith("/projects/") ? "프로젝트" : billingName(user) } })}
     ${error ? `<p class="mb-3 text-sm text-danger" role="alert">${esc(error)}</p>` : ""}
     ${skipped ? `<p class="mb-3 text-sm text-warning">이미 청구됐거나 청구할 수 없는 항목 ${skipped}건은 뺐습니다.</p>` : ""}
     <form method="post" action="/invoices" class="composer composer-flat sheet" data-compose-form data-ref-payer="${payerId || ""}">
@@ -239,4 +245,4 @@ function invoicePreviewErrorPage(user, message) {
   return layout({ title: "문서를 만들 수 없습니다", user, body });
 }
 
-module.exports = { inboxPage, composePage, billingTabs, invoicePreviewErrorPage };
+module.exports = { inboxPage, composePage, billingTabs, billingHead, billingName, invoicePreviewErrorPage };

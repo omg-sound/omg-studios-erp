@@ -31,9 +31,9 @@ const {
   listGroupsForPicker,
 } = require("./data");
 
-/** 목록 상단 버튼 — '새 프로젝트' 대신 빠른 생성(/new, 세션/작업 고르기 메뉴). 프로젝트는 이름을 쓰면 자동 생성된다. */
-function newProjectMenu() {
-  return `<div class="sm:hidden">${newMenu({ ret: "/projects" })}</div>`; // 데스크톱은 사이드바 버튼 하나만
+/** 목록 상단 버튼(`always` = 왼쪽 메뉴에 버튼이 없는 대표) — '새 프로젝트' 대신 빠른 생성(/new, 세션/작업 고르기 메뉴). 프로젝트는 이름을 쓰면 자동 생성된다. */
+function newProjectMenu(always = false) {
+  return `<div${always ? "" : ` class="sm:hidden"`}>${newMenu({ ret: "/projects" })}</div>`; // 치프·스태프의 데스크톱은 사이드바 버튼 하나만
 }
 
 

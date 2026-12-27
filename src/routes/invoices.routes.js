@@ -34,7 +34,7 @@ const {
   getProjectForUser,
   projectsForInvoice,
 } = require("../data");
-const { inboxPage, composePage, billingTabs, invoicePreviewErrorPage } = require("../views.billing");
+const { inboxPage, composePage, billingHead, billingName, invoicePreviewErrorPage } = require("../views.billing");
 const { parseMoney } = require("../lib/forms");
 const { notifyInvoiceIssued } = require("../notify");
 const { layout, pageHeader, esc, formatKRW, flashBanner, errorPage, emptyState, capList, filterChips, searchBox, copyable, dateCombo } = require("../views");
@@ -203,7 +203,7 @@ const COMPOSE_ERRORS = {
 function renderCompose(req, res, { lines, projects, values = {}, error = "", skipped = 0, status = 200 }) {
   const ret = safePath(req.method === "POST" ? req.body.return : req.query.return) || "";
   const refs = lastAmounts(Number(values.client_id) || Number(values.payer_contact_id), lines);
-  res.status(status).send(layout({ title: "청구서 작성", user: req.user, current: "/invoices/inbox", sheet: true, body: composePage({ lines, projects, values, refs, error, skipped, ret }) }));
+  res.status(status).send(layout({ title: "청구서 작성", user: req.user, current: "/invoices/inbox", sheet: true, body: composePage({ lines, projects, values, refs, error, skipped, ret, user: req.user }) }));
 }
 
 router.get("/new", requireBilling, (req, res) => {
@@ -349,7 +349,7 @@ router.get("/", requireBilling, (req, res) => {
     ? `${invoicer ? bulkBar : ""}<div class="inv-table-wrap overflow-hidden rounded-lg border border-border/50 bg-surface">${invoiceTable(shown, { isInvoicer: invoicer, ret, filterList: true })}</div>${cap.more}`
     : q
       ? emptyState(`"${esc(q)}" 검색 결과가 없습니다.`, { card: true })
-      : emptyState("청구 내역이 없습니다.", { card: true });
+      : emptyState({ todo: "발행할 계산서가 없습니다.", done: "입금을 기다리는 청구서가 없습니다." }[filter] || "청구 내역이 없습니다.", { card: true });
 
   // '발행액' = 발행일 기준·부가세 포함. 매출(공급가)은 매출 화면 전용 말이다. 금액은 줄바꿈하지 않는다.
   const stat = (label, value, tone = "") => `<div class="whitespace-nowrap"><dt class="inline text-muted">${label}</dt> <dd class="inline font-semibold tabular ${tone}">${formatKRW(value)}</dd></div>`;
@@ -361,17 +361,16 @@ router.get("/", requireBilling, (req, res) => {
 
   const body = `
     ${flashBanner(req.query)}
-    ${pageHeader({
-      title: "청구",
+    ${billingHead("list", {
+      user,
       action: invoicer ? `<a href="/invoices/export.csv?filter=${filter}${qQ}${periodQ}" class="btn-ghost btn-sm">청구 CSV</a>` : "",
     })}
-    ${billingTabs("list", { user })}
     ${overview}
     <div class="flex flex-wrap items-start gap-x-4">${chips}${periodForm}</div>
     ${searchBar}
     ${resultNote}
     ${list}`;
-  res.send(layout({ title: "청구", user, current: "/invoices/inbox", body, wide: true })); // 넓은 표 — 데스크톱 넓게(2026-07-16)
+  res.send(layout({ title: billingName(user), user, current: "/invoices/inbox", body, wide: true })); // 넓은 표 — 데스크톱 넓게(2026-07-16)
 });
 
 // (GET /new·POST / 수동 청구 라우트는 2026-07-08 폐지 — 청구 생성은 프로젝트 청구 탭 from-tasks 경로만.)
@@ -419,7 +418,7 @@ router.get("/:id", requireBilling, (req, res) => {
   // 작성 화면과 같은 배치: 왼쪽 = 누구에게·무엇을, 오른쪽 = 금액·처리·문서.
   const body = `
     ${flashBanner(req.query)}
-    ${pageHeader({ title: inv.title, back: { href: backHref, label: backHref.startsWith("/projects/") ? "프로젝트" : "청구" } })}
+    ${pageHeader({ title: inv.title, back: { href: backHref, label: backHref.startsWith("/projects/") ? "프로젝트" : billingName(req.user) } })}
     <div class="sheet copy-end">
       <div class="min-w-0 space-y-8">
         ${invoiceItemsSection(items)}
