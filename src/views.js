@@ -199,11 +199,11 @@ function sidebarLinks(user, current) {
 /** 왼쪽 메뉴의 바로가기 두 묶음 — 다가오는 일정(날짜)·청구할 것(건수). 자료는 요청 컨텍스트에서 온다(server.js). */
 function sidebarShortcuts() {
   const { upcoming, billable } = currentShortcuts();
-  const group = (label, rows) => (rows.length
+  const group = (label, rows, all) => (rows.length
     ? `<div class="mt-6"><div class="px-3 pb-1 text-xs text-muted">${label}</div>${rows.map((r) =>
-        `<a href="${esc(r.href)}" class="side-link justify-between"><span class="min-w-0 truncate">${esc(r.title)}</span><span class="shrink-0 tabular text-muted">${esc(r.note)}</span></a>`).join("")}</div>`
+        `<a href="${esc(r.href)}" class="side-link justify-between"><span class="min-w-0 truncate">${esc(r.title)}</span><span class="shrink-0 tabular text-muted">${esc(r.note)}</span></a>`).join("")}<a href="${all}" class="side-link text-muted" aria-label="${label} 모두 보기">모두 보기</a></div>`
     : "");
-  return group("다가오는 일정", upcoming) + group("청구할 것", billable);
+  return group("다가오는 일정", upcoming, "/sessions?view=list") + group("청구할 것", billable, "/invoices/inbox");
 }
 
 /** 맨 아래 이름 메뉴 — 설정·장비·자료 전달·보기 모드·테마·로그아웃. */

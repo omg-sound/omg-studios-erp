@@ -66,6 +66,15 @@ test("바로가기: 가까운 일정 순, 취소 제외 · 청구할 것은 지�
   assert.deepEqual(sidebarShortcuts(null), { upcoming: [], billable: [] });
 });
 
+test("바로가기 묶음 끝에 '모두 보기' — 줄이 없는 묶음은 통째로 없다", () => {
+  const row = [{ title: "루나", note: "오늘", href: "/projects/1" }];
+  const html = (shortcuts) => { let h; runWithTheme({ shortcuts: () => shortcuts }, () => { h = page("staff"); }); return h; };
+  const both = html({ upcoming: row, billable: row });
+  assert.match(both, /href="\/sessions\?view=list"[^>]*>모두 보기</);
+  assert.match(both, /href="\/invoices\/inbox"[^>]*>모두 보기</);
+  assert.doesNotMatch(html({ upcoming: [], billable: [] }), /모두 보기/);
+});
+
 test("바로가기 조회가 실패해도 화면은 뜬다(오류 화면도 같은 틀)", (t) => {
   t.mock.method(console, "warn", () => {});
   runWithTheme({ shortcuts: () => { throw new Error("db"); } }, () => assert.match(page("chief"), /본문/));
