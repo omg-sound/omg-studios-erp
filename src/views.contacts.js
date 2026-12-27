@@ -1,7 +1,7 @@
 "use strict";
 // 연락처 전용 뷰(2026-07-17 마스터-디테일 전환) — 왼쪽 이름 목록 + 오른쪽 읽기/편집 패널.
 // 옛 표(contactTable)는 소비처가 0이 되어 제거됨 — 연락처는 '비교'가 아니라 '찾기' 화면이라 열 폭 튜닝이 계속 실패했다(설계 문서 참조).
-const { esc, personName, listGroup, copyable, dataTable } = require("./views");
+const { esc, personName, listGroup, copyable, dataTable, tabBar } = require("./views");
 const { kstYmd } = require("./lib/date"); // DB는 UTC — 표시는 KST(2026-07-20)
 
 /**
@@ -11,7 +11,7 @@ const { kstYmd } = require("./lib/date"); // DB는 UTC — 표시는 KST(2026-07
  * (pageHeader의 back은 전 폭에서 보이므로 이건 lg:hidden이라야 데스크톱에서 중복되지 않는다.)
  * @param {{left:string, right:string, hasSelection:boolean, backHref?:string, backLabel?:string}} o
  */
-function contactPanes({ left, right, hasSelection, backHref = "", backLabel = "", widthKey = "clListW", heightClass = "lg:h-[calc(100vh-11rem)]", wideList = false, narrowList = false, rightWide = false }) {
+function contactPanes({ left, right, hasSelection, backHref = "", backLabel = "", widthKey = "clListW", heightClass = "lg:h-[calc(100vh-14rem)]", wideList = false, narrowList = false, rightWide = false }) {
   const leftCls = hasSelection ? "hidden lg:flex" : "block lg:flex"; // lg에선 flex-col(검색 고정 + 목록 스크롤)
   const rightCls = hasSelection ? "block" : "hidden lg:block";
   const back = hasSelection && backHref
@@ -19,7 +19,7 @@ function contactPanes({ left, right, hasSelection, backHref = "", backLabel = ""
     : "";
   // lg: 패널 영역을 뷰포트 고정 높이 **flex**로 — **페이지 자체는 스크롤되지 않고** 좌(목록)·우(상세)가 각자 내부 스크롤(마스터-디테일 표준, 2026-07-18 재설계).
   // 이전엔 왼쪽만 lg:sticky라 헤더가 스크롤되며 목록이 함께 밀리고(전환 중 흔들림) 아래 빈 공간이 생겼다 → 고정 높이 flex 영역으로 교체.
-  // 높이=100vh-9.5rem(상단 py-6 + pageHeader + 탭). flex 자식은 stretch로 전체 높이를 채우고 min-h-0로 내부 스크롤 허용. 좌측은 flex-col(검색 고정 + 목록만 스크롤).
+  // 높이=100vh-14rem(상단 줄 + py-6 + pageHeader + 탭). flex 자식은 stretch로 전체 높이를 채우고 min-h-0로 내부 스크롤 허용. 좌측은 flex-col(검색 고정 + 목록만 스크롤).
   // 이름 목록 폭 = 드래그 조절(2026-07-18 사용자 요청). 폭은 CSS 변수 --cl-list-w(lg에서만·기본 18rem), app.js가
   // 리사이저 드래그로 갱신·localStorage 저장. 리사이저는 lg 이상만(모바일은 한 단이라 조절 불필요).
   // 높이·폭 저장 키는 화면별로 다를 수 있어 파라미터화(기본값 = 연락처 기준). 매출은 기간 컨트롤 줄이 하나 더 있어 더 낮은 높이를 넘긴다.
@@ -34,6 +34,17 @@ function contactPanes({ left, right, hasSelection, backHref = "", backLabel = ""
       <div class="cl-resizer hidden lg:block" data-cl-resizer role="separator" aria-orientation="vertical" tabindex="0" aria-label="목록 폭 조절" title="드래그로 목록 폭 조절"></div>
       <div class="${rightCls} min-w-0 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pl-2 lg:pr-1">${back}<div class="${rightWide ? "" : "max-w-content"}">${right}</div></div>
     </div>`;
+}
+
+/** '연락처' 메뉴의 탭 — 사람(역할 필터)과 업체·그룹이 한 줄에 있다. counts={키:건수}. */
+const PEOPLE_TABS = [["all", "전체"], ["artist", "아티스트"], ["associate", "관계자"], ["worker", "외주"], ["staff", "스태프"], ["company", "업체"], ["group", "그룹"]];
+function peopleTabs({ active, counts, q = "" }) {
+  const qs = q ? `&q=${encodeURIComponent(q)}` : "";
+  return tabBar({
+    tabs: PEOPLE_TABS.map(([key, label]) => ({ key, label: `${label} ${counts[key]}` })),
+    activeKey: active,
+    hrefFn: (k) => (k === "company" || k === "group" ? `/clients?group=${k}${qs}` : `/contacts?tab=${k}${qs}`),
+  });
 }
 
 /**
@@ -238,4 +249,4 @@ function contactExtras(p) {
   ].filter(Boolean).join("");
 }
 
-module.exports = { contactPanes, contactNameList, contactReadView, contactExtras };
+module.exports = { contactPanes, contactNameList, contactReadView, contactExtras, peopleTabs };

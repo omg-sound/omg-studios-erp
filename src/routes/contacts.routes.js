@@ -3,7 +3,7 @@
 const express = require("express");
 const { requireEditor } = require("../auth");
 const {
-  listContacts,
+  listContacts, peopleCounts,
   getParty,
   createPerson,
   updateParty,
@@ -32,8 +32,8 @@ const people = require("../people");
 const { asyncHandler } = require("../lib/async");
 const { logAudit } = require("../lib/audit"); // 파괴적·재무 액션 기록(fail-safe)
 const { safePath } = require("../lib/nav"); // ?return= 복귀 경로 검증(open-redirect 차단, 공용)
-const { layout, pageHeader, esc, personName, flashBanner, emptyState, errorPage, tabBar, dirtyActionRow, searchBox, companyCombo, groupCombo, dateCombo, detailsChevron } = require("../views");
-const { contactPanes, contactNameList, contactReadView, contactExtras } = require("../views.contacts");
+const { layout, pageHeader, esc, personName, flashBanner, emptyState, errorPage, dirtyActionRow, searchBox, companyCombo, groupCombo, dateCombo, detailsChevron } = require("../views");
+const { contactPanes, contactNameList, contactReadView, contactExtras, peopleTabs } = require("../views.contacts");
 
 const router = express.Router();
 
@@ -368,18 +368,7 @@ function renderContacts(req, sel, rightHtml) {
   const keep = `?tab=${tab}${q ? "&q=" + encodeURIComponent(q) : ""}`;
 
   // 탭 = 역할 **필터**(상호배타 아님): 전체 ⊇ 아티스트·관계자, 아티스트 겸 디렉터는 양쪽에 나온다.
-  const count = (t) => listContacts({ q: q || undefined, tab: t }).length;
-  const tabs = tabBar({
-    tabs: [
-      { key: "all", label: `전체 ${count("all")}` },
-      { key: "artist", label: `아티스트 ${count("artist")}` },
-      { key: "associate", label: `관계자 ${count("associate")}` },
-      { key: "worker", label: `외주 ${count("worker")}` },
-      { key: "staff", label: `스태프 ${count("staff")}` },
-    ],
-    activeKey: tab,
-    hrefFn: (k) => `/contacts?tab=${k}${q ? "&q=" + encodeURIComponent(q) : ""}`,
-  });
+  const tabs = peopleTabs({ active: tab, q, counts: peopleCounts(q) });
   const searchBar = searchBox({
     action: "/contacts", q, placeholder: "이름 검색", label: "연락처 검색", liveFilter: true, noButton: true,
     hidden: `<input type="hidden" name="tab" value="${esc(tab)}" />`,
@@ -395,7 +384,7 @@ function renderContacts(req, sel, rightHtml) {
       : tab === "staff"
         ? emptyState("녹음실 스태프가 없습니다. 환경설정 > 담당자에서 계정을 추가하면 자동 등록됩니다.", { card: true, icon: "clients" })
         : tab === "worker"
-          ? emptyState("외주 작업자가 없습니다. 외주 작업자 메뉴에서 추가하면 자동 등록됩니다.", { card: true, icon: "clients" })
+          ? emptyState("외주 작업자가 없습니다. 청구 › 외주 정산에서 추가하면 자동 등록됩니다.", { card: true, icon: "clients" })
           : tab === "artist"
             ? emptyState("아티스트가 없습니다.", { card: true, icon: "clients", cta: { href: "/contacts/new", label: "+ 새 연락처" } })
             : tab === "associate"

@@ -1,6 +1,6 @@
 "use strict";
 // 매출 전용 뷰(2026-07-19) — 기간 컨트롤·탭·KPI·SVG 바 차트·순위 표·드릴다운.
-const { esc, formatKRW, tabBar, emptyState, listGroup, listRow } = require("./views");
+const { esc, formatKRW, filterChips, emptyState, listGroup, listRow } = require("./views");
 
 const MONTHS = Array.from({ length: 12 }, (_, k) => k + 1);
 // 기간 쿼리 문자열(링크·폼 유지). month은 숫자 또는 'all'.
@@ -24,11 +24,11 @@ function revPeriodControl({ year, month, years, tab }) {
   </form>`;
 }
 
-// 탭바(개요/스탭별/업체·개인별). 기간은 개요 링크에만 — 목록 탭은 전체 누적이라 기간 개념이 없다.
+// 보기 전환(개요/스탭별/업체·개인별). 기간은 개요 링크에만 — 목록 탭은 전체 누적이라 기간 개념이 없다.
 function revTabs({ tab, year, month }) {
   const qs = periodQS({ year, month });
-  return tabBar({
-    tabs: [{ key: "overview", label: "개요" }, { key: "staff", label: "스탭별" }, { key: "payer", label: "업체·개인별" }],
+  return filterChips({
+    chips: [{ key: "overview", label: "개요" }, { key: "staff", label: "스탭별" }, { key: "payer", label: "업체·개인별" }],
     activeKey: tab,
     hrefFn: (k) => (k === "overview" ? `/revenue?tab=overview&${qs}` : `/revenue?tab=${k}`),
   });

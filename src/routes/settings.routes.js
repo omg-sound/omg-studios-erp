@@ -100,7 +100,7 @@ router.get("/", requireStaff, asyncHandler(async (req, res) => {
   const right = `<div class="space-y-3">${flashBanner(req.query)}${pane}</div>`;
   const body = `
     ${pageHeader({ title: "환경설정" })}
-    ${contactPanes({ left, right, hasSelection, backHref: "/settings", backLabel: "환경설정 메뉴", widthKey: "setListW", narrowList: true, rightWide: TABLE_SCREENS.has(cur) })}`;
+    ${contactPanes({ left, right, hasSelection, backHref: "/settings", backLabel: "환경설정 메뉴", widthKey: "setListW", heightClass: "lg:h-[calc(100vh-9.75rem)]", narrowList: true, rightWide: TABLE_SCREENS.has(cur) })}`;
   res.send(layout({ title: "환경설정", user: req.user, current: "/settings", body, wide: true }));
 }));
 
@@ -275,7 +275,7 @@ router.post("/alert-email", requireChief, (req, res) => {
 router.post("/alert-email/test", requireChief, asyncHandler(async (req, res) => {
   const r = await mailer.send({
     subject: "[테스트] OMG Studios 청구 알림",
-    html: `<p>청구 알림 메일이 정상 연결되었습니다.</p><p style="font-size:12px;color:#6E6A5F">OMG Studios ERP에서 자동 발송된 알림입니다.</p>`,
+    html: `<p>청구 알림 메일이 정상 연결되었습니다.</p><p style="font-size:12px;color:#65635D">OMG Studios ERP에서 자동 발송된 알림입니다.</p>`,
   });
   const msg = r.ok
     ? `테스트 메일을 보냈습니다(${r.sent}명) — 수신함을 확인하세요.`

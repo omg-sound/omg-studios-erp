@@ -44,7 +44,7 @@ test("contactPanes: 선택 없으면 목록만(좁은 화면), 선택 있으면 
   assert.match(sel, /<div class="hidden lg:flex[^"]*">LEFT/, "선택: 왼쪽은 lg 이상만(flex-col)");
   assert.match(sel, /<div class="block[^"]*"><div class="max-w-content">RIGHT/, "선택: 오른쪽 항상 보임 + 읽기 폭 제한(max-w-content, 시선 분산 방지)");
   // 고정 높이 flex 영역(2단) — 페이지 스크롤 대신 좌·우 내부 스크롤(2026-07-18 재설계, 리터럴 클래스).
-  assert.match(sel, /lg:flex lg:gap-2 lg:h-\[calc\(100vh-11rem\)\]/, "고정 높이 flex 컨테이너");
+  assert.match(sel, /lg:flex lg:gap-2 lg:h-\[calc\(100vh-14rem\)\]/, "고정 높이 flex 컨테이너");
   assert.match(sel, /lg:flex-1 lg:min-h-0 lg:overflow-y-auto/, "오른쪽 내부 스크롤");
   // 폭 조절 리사이저(2026-07-18) — 목록↔상세 사이 드래그 핸들, CSS 변수 폭(cl-col-left).
   assert.match(sel, /data-cl-resizer/, "리사이저 핸들");
@@ -216,10 +216,10 @@ test("contactPanes: widthKey 기본값 clListW, 지정하면 그 키를 data 속
 
 test("contactPanes: heightClass 기본값 유지 + 지정 시 교체", () => {
   const def = contactPanes({ left: "L", right: "R", hasSelection: false });
-  assert.match(def, /lg:h-\[calc\(100vh-11rem\)\]/, "기본 높이 = 연락처 기준");
+  assert.match(def, /lg:h-\[calc\(100vh-14rem\)\]/, "기본 높이 = 연락처 기준");
   const rev = contactPanes({ left: "L", right: "R", hasSelection: false, heightClass: "lg:h-[calc(100vh-15rem)]" });
   assert.match(rev, /lg:h-\[calc\(100vh-15rem\)\]/, "지정 높이 반영");
-  assert.ok(!/lg:h-\[calc\(100vh-11rem\)\]/.test(rev), "기본 높이는 함께 남지 않는다");
+  assert.ok(!/lg:h-\[calc\(100vh-14rem\)\]/.test(rev), "기본 높이는 함께 남지 않는다");
 });
 
 test("contactPanes: wideList로 목록 기본 폭 넓히기(기본은 미적용)", () => {

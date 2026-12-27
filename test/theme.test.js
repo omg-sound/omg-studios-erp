@@ -1,7 +1,6 @@
 "use strict";
 
-// 테마 소스 계약 검사 — **단일 테마**(2026-07-30 사용자 결정: 팔레트 5종 폐지, Pinterest 라이트만 남기고
-// 액센트를 애플 블루로·모서리를 각지게). 잠그는 것은 ①토큰이 CSS 변수로 추출돼 컴포넌트가 참조한다 ②팔레트
+// 테마 소스 계약 검사 — **단일 테마**(흰 바탕 + 따뜻한 회색 + 검정). 잠그는 것은 ①토큰이 CSS 변수로 추출돼 컴포넌트가 참조한다 ②팔레트
 // 축(data-palette·스와치)이 되살아나지 않는다 ③라이트/다크 축과 FOUC 배선은 그대로 산다 — 세 가지다.
 // app.css는 빌드 산출물(gitignore)이라 소스(src.css/views.js/app.js/theme-init.js)를 검사한다.
 
@@ -18,16 +17,20 @@ const APP = R("public/js/app.js");
 
 // 색의 **역할**만 잠근다 — 정확한 수치·대비는 `color-contrast.test.js`가 계산으로 검사한다.
 // (톤 조정마다 이 파일이 깨지지 않게: 2026-07-30 색상 점검에서 값이 한 단 짙어지며 실제로 깨졌다.)
-test("단일 테마: 액센트는 파랑 계열, danger는 빨강 계열(역할 유지)", () => {
+test("단일 테마: 액센트·정보색은 무채색(파랑 없음), danger는 빨강 계열", () => {
   const rgb = (name) => {
     const m = new RegExp(`--color-${name}:\\s*(\\d+) (\\d+) (\\d+)`).exec(SRC_CSS);
     assert.ok(m, `--color-${name} 정의`);
     return m.slice(1).map(Number);
   };
-  const [pr, pg, pb] = rgb("primary");
-  assert.ok(pb > pr && pb > pg, `액센트가 파랑 계열이어야 한다(현재 ${pr} ${pg} ${pb})`);
+  // 2026-12-27 사용자 결정: 파란색을 전부 없앤다. 색이 있는 것은 상태(성공·경고·오류)뿐.
+  for (const name of ["primary", "info", "fg", "muted"]) {
+    const c = rgb(name);
+    assert.ok(Math.max(...c) - Math.min(...c) <= 12, `${name}이 무채색이어야 한다(현재 ${c.join(" ")})`);
+  }
+  assert.ok(!/0066CC/i.test(VIEWS), "파비콘에도 파랑 없음");
   const [dr, dg, db] = rgb("danger");
-  assert.ok(dr > dg && dr > db, `danger는 빨강이어야 한다 — 액센트를 파랑으로 바꿔도 위험 신호는 빨강(현재 ${dr} ${dg} ${db})`);
+  assert.ok(dr > dg && dr > db, `danger는 빨강이어야 한다(현재 ${dr} ${dg} ${db})`);
   // 옛 팔레트 액센트가 되살아나지 않았는지: Pinterest 레드·Claude 클레이.
   assert.ok(!/--color-primary:\s*230 0 35/.test(SRC_CSS), "Pinterest 레드 액센트 제거");
   assert.ok(!/--color-primary:\s*200 121 91/.test(SRC_CSS), "Claude 클레이 액센트 제거");
@@ -44,15 +47,6 @@ test("요구사항1: 폰트·radius·shadow가 CSS 변수로 추출됨", () => {
   assert.match(SRC_CSS, /border-radius:\s*var\(--radius-card\)/, ".card가 변수 참조");
   assert.match(SRC_CSS, /box-shadow:\s*var\(--shadow-card\)/, ".card 그림자가 변수 참조");
   assert.match(SRC_CSS, /border-radius:\s*var\(--radius-btn\)/, ".btn이 변수 참조");
-});
-
-test("각진 모서리: pill(624rem)·16px 카드가 되살아나지 않음", () => {
-  // 옛 Pinterest·Spotify는 --radius-btn을 pill(624.9375rem)로, 카드를 1rem으로 줬다.
-  assert.ok(!/--radius-btn:\s*624/.test(SRC_CSS), "pill 버튼 radius 제거");
-  const btn = /--radius-btn:\s*([\d.]+)rem/.exec(SRC_CSS);
-  const card = /--radius-card:\s*([\d.]+)rem/.exec(SRC_CSS);
-  assert.ok(btn && parseFloat(btn[1]) <= 0.25, `버튼 radius 각짐(현재 ${btn && btn[1]}rem)`);
-  assert.ok(card && parseFloat(card[1]) <= 0.375, `카드 radius 각짐(현재 ${card && card[1]}rem)`);
 });
 
 test("팔레트 축 폐지: data-palette·스와치가 CSS·뷰·app.js·theme-init·서버 배관 어디에도 없음", () => {

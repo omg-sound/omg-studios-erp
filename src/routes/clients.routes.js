@@ -9,7 +9,7 @@ const {
   listClients, getParty, listProjectsForParty,
   listInvoicesForParty, partyHasIssuedInvoice,
   listClientFiles, getClientFile, upsertClientFile, deleteClientFile,
-  setOrgContacts, setCompanyOwners, listCompanyOwners, listOrgContacts, listContacts, resolvePersonByName,
+  setOrgContacts, setCompanyOwners, listCompanyOwners, listOrgContacts, listContacts, peopleCounts, resolvePersonByName,
   listArtistsForAgency, artistPersonOptions,
   createCompany, createGroup, createPerson, updateParty, deleteParty,
   setPartyGroup, listGroupMembers,
@@ -21,9 +21,9 @@ const { logAudit } = require("../lib/audit"); // 파괴적·재무 액션 기록
 const { buildUpload, decodeName, detectMimeFromFile } = require("../lib/attachments"); // 첨부 보안 로직 공용(2026-07-09 통합)
 const { formatBizNo } = require("../lib/forms");
 const { safePath } = require("../lib/nav"); // ?return= 복귀 경로 검증(공용)
-const { layout, pageHeader, esc, personLabel, personName, flashBanner, emptyState, errorPage, tabBar, searchBox, fileViewerPage } = require("../views");
+const { layout, pageHeader, esc, personLabel, personName, flashBanner, emptyState, errorPage, searchBox, fileViewerPage } = require("../views");
 const { FILE_KINDS, fileKindLabel, clientFilesBlock, clientForm, clientReadView, clientEditPane } = require("../views.clients");
-const { contactPanes, contactNameList } = require("../views.contacts");
+const { contactPanes, contactNameList, peopleTabs } = require("../views.contacts");
 const { coreCompanyName, byCompanyName, splitCompanyName } = require("../lib/company-name");
 const { chosungMatcher } = require("../lib/chosung"); // 초성 검색 — 연락처·목록 행 data-cho와 같은 규칙
 
@@ -80,8 +80,6 @@ function renderClients(req, sel, rightHtml, backHref) {
   // 왼쪽 목록 탭: ?group 우선, 없으면 선택된 조직의 kind로 폴백(그룹 상세·[편집]·유입 링크가 ?group 없이 와도 그룹 탭·선택 강조 유지). 없으면 업체 기본.
   const group = ["company", "group"].includes(req.query.group) ? req.query.group : (sel && sel.kind === "group" ? "group" : "company");
   const all = listClients({});
-  const companyCount = all.filter((c) => c.kind === "company").length;
-  const groupCount = all.filter((c) => c.kind === "group").length;
   // 업체는 법인 표기(주식회사·(주) 등)를 뗀 상호로 정렬한다(2026-07-20 사용자 요청). 그룹은 법인 표기가 없어 그대로.
   // ⚠️ 정렬은 **잘라내기(검색 필터) 전에** 끝나야 한다 — 뒤에 정렬하면 잘린 뒤 순서라 틀린다.
   // (옛 capList 100건 상한은 목록이 이름만 렌더하게 되며 제거됐다 — 지금은 전 명단을 그린다.)
@@ -97,14 +95,7 @@ function renderClients(req, sel, rightHtml, backHref) {
   }
   const keep = `?group=${group}${q ? "&q=" + encodeURIComponent(q) : ""}`;
 
-  const tabs = tabBar({
-    tabs: [
-      { key: "company", label: `업체 ${companyCount}` },
-      { key: "group", label: `그룹 ${groupCount}` },
-    ],
-    activeKey: group,
-    hrefFn: (k) => `/clients?group=${k}${q ? "&q=" + encodeURIComponent(q) : ""}`,
-  });
+  const tabs = peopleTabs({ active: group, q, counts: peopleCounts(q) });
   const searchBar = searchBox({
     action: "/clients", q, placeholder: group === "group" ? "그룹 검색" : "업체명 검색", label: group === "group" ? "그룹 검색" : "업체 검색",
     liveFilter: true, noButton: true, hidden: `<input type="hidden" name="group" value="${esc(group)}" />`,
@@ -126,7 +117,7 @@ function renderClients(req, sel, rightHtml, backHref) {
   const action = newClientMenuHtml();
   const body = `
     ${flashBanner(req.query)}
-    ${pageHeader({ title: "업체·그룹", action })}
+    ${pageHeader({ title: "연락처", action })}
     ${tabs}
     ${contactPanes({ left, right, hasSelection: !!sel, backHref: backHref || `/clients${keep}`, backLabel: "업체·그룹" })}`;
   return layout({ title: sel ? sel.name : "업체·그룹", user: req.user, current: "/clients", body, wide: true, recent: sel ? { cat: "업체·그룹", label: sel.name, href: `/clients/${sel.id}` } : null });

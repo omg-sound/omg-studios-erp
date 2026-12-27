@@ -64,7 +64,7 @@ router.get("/", requireAuth, (req, res) => {
     </section>`;
 
   const body = `
-    ${pageHeader({ title: q ? `검색: ${q}` : "검색", back: "/" })}
+    ${pageHeader({ title: q ? `검색: ${q}` : "검색" })}
     ${!q
       ? emptyState("검색어를 입력하세요.", { icon: "search" })
       : total === 0

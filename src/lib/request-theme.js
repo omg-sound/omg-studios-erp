@@ -33,4 +33,15 @@ function currentThemeAttrs() {
   return { theme };
 }
 
-module.exports = { runWithTheme, currentThemeAttrs };
+/** 왼쪽 메뉴의 바로가기(server.js가 넣은 함수를 그때 부른다). 실패해도 화면은 떠야 한다 — 오류 화면도 같은 틀을 쓴다. */
+function currentShortcuts() {
+  const { shortcuts } = als.getStore() || {};
+  try {
+    return shortcuts ? shortcuts() : { upcoming: [], billable: [] };
+  } catch (e) {
+    console.warn("[shortcuts]", e.message);
+    return { upcoming: [], billable: [] };
+  }
+}
+
+module.exports = { runWithTheme, currentThemeAttrs, currentShortcuts };

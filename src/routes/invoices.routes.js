@@ -156,12 +156,12 @@ router.get("/inbox", requireBilling, (req, res) => {
     const asked = cleanMonth(req.query.month);
     const month = asked && asked <= thisMonth ? asked : defaultDraftMonth();
     const drafts = listBillingDrafts(req.user, { month, q: filters.q, showWaived: filters.showWaived });
-    const body = draftsPage({ ...drafts, filters, ret: safePath(req.originalUrl) || "/invoices/inbox", prevMonth: shiftMonth(month, -1), nextMonth: month < thisMonth ? shiftMonth(month, 1) : "" });
-    return res.send(layout({ title: "청구 대기", user: req.user, current: "/invoices/inbox", body: flashBanner(req.query) + body }));
+    const body = draftsPage({ ...drafts, user: req.user, filters, ret: safePath(req.originalUrl) || "/invoices/inbox", prevMonth: shiftMonth(month, -1), nextMonth: month < thisMonth ? shiftMonth(month, 1) : "" });
+    return res.send(layout({ title: "청구 대기", user: req.user, current: "/invoices/inbox", body: flashBanner(req.query) + body, wide: true }));
   }
   const r = listBillableItems(req.user, filters);
   const ret = safePath(req.originalUrl) || "/invoices/inbox";
-  res.send(layout({ title: "청구 대기", user: req.user, current: "/invoices/inbox", body: flashBanner(req.query) + inboxPage({ ...r, filters, ret }) }));
+  res.send(layout({ title: "청구 대기", user: req.user, current: "/invoices/inbox", body: flashBanner(req.query) + inboxPage({ ...r, filters, ret, user: req.user }), wide: true }));
 });
 
 /** 작성 화면 제출값 → 라인 배열(인덱스 페어링: line_kind·line_id·line_date·line_desc·line_amount). */
@@ -280,7 +280,6 @@ router.get("/preview/:type/:name", requireBilling, asyncHandler(async (req, res)
 
 router.get("/", requireBilling, (req, res) => {
   const user = req.user;
-  const admin = canBill(user);
   const invoicer = canInvoice(user); // 계산서·입금 처리(상태 토글) = 대표·치프만
   const q = (req.query.q || "").toString().trim();
   // 상태 필터(2026-07-16 사용자 요청 — 탭 → 상태 컬럼 + 필터칩): 전체(기본) / 발행 필요(계산서 미발행) /
@@ -296,7 +295,7 @@ router.get("/", requireBilling, (req, res) => {
   const rows = filteredInvoices(user, { filter, q, from, to }, allRows);
 
   const totalDue = allRows.reduce((s, i) => s + (i.status === "발행" ? balanceOf(i) : 0), 0); // 미수금 합계=전체 기준(필터 무관)
-  // 이번 달 발행액(VAT 포함) — status<>'미발행' & 발행일 YYYY-MM=이번 달(invoiceStats.thisMonthIssued와 동일 로직, 2026-07-18 사용자 요청).
+  // 이번 달 발행액(VAT 포함) — status<>'미발행' & 발행일 YYYY-MM=이번 달(2026-07-18 사용자 요청).
   const thisMonth = todayYmd().slice(0, 7);
   const thisYear = todayYmd().slice(0, 4);
   const issuedInPeriod = (len, period) => allRows.reduce((s, i) => s + (i.status !== "미발행" && String(i.issued_date || "").slice(0, len) === period ? (i.amount || 0) : 0), 0);
@@ -333,7 +332,7 @@ router.get("/", requireBilling, (req, res) => {
         ${dateCombo("from", from, { label: "시작 발행일", inputCls: "input w-[9rem] py-1.5 text-sm", placeholder: "시작일" })}
         <span class="text-muted">~</span>
         ${dateCombo("to", to, { label: "종료 발행일", inputCls: "input w-[9rem] py-1.5 text-sm", placeholder: "종료일" })}
-        <button class="btn-ghost btn-sm" type="submit">적용</button>
+        <button class="btn-ghost btn-sm shrink-0 whitespace-nowrap" type="submit">적용</button>
       </form>
     </div>`;
 
@@ -384,10 +383,9 @@ router.get("/", requireBilling, (req, res) => {
     ${flashBanner(req.query)}
     ${pageHeader({
       title: "청구",
-      desc: admin ? "발행·입금" : "내 청구 내역",
       action: invoicer ? `<a href="/invoices/export.csv?filter=${filter}${qQ}${periodQ}" class="btn-ghost btn-sm">청구 CSV</a>` : "",
     })}
-    ${billingTabs("list")}
+    ${billingTabs("list", { user })}
     ${overview}
     ${periodBar}
     ${chips}

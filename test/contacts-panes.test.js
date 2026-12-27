@@ -181,7 +181,7 @@ test("연락처 2단: 목록/상세/편집 렌더 + 상한 없음", async (t) =>
     ["전체", "아티스트", "관계자", "외주", "스태프"].forEach((label) => assert.match(html, new RegExp(label), `${label} 탭`));
     assert.ok(!/외부 연락처/.test(html), "옛 '외부 연락처' 탭 없음");
     // 기본 = 전체(aria-current가 전체 탭에)
-    const activeTab = html.match(/<a[^>]*aria-current="page"[^>]*>([^<]*)</);
+    const activeTab = html.match(/<main[\s\S]*?<a[^>]*aria-current="page"[^>]*>([^<]*)</);
     assert.ok(activeTab && /전체/.test(activeTab[1]), `기본 탭이 전체여야 함(현재: ${activeTab && activeTab[1]})`);
     // 아티스트 탭 = 그 1명만
     const artistHtml = (await get("/contacts?tab=artist")).html;
@@ -192,7 +192,7 @@ test("연락처 2단: 목록/상세/편집 렌더 + 상한 없음", async (t) =>
     assert.match(bogus, /외부인001/, "모르는 탭은 전체");
   });
 
-  await t.test("업체·그룹: 2탭 + 옛 탭·사람 상세는 연락처로 리다이렉트", async () => {
+  await t.test("업체·그룹: 연락처와 같은 탭 줄 + 옛 탭·사람 상세는 연락처로 리다이렉트", async () => {
     const artistId = db().prepare("SELECT id FROM parties WHERE is_artist = 1 AND kind = 'person' LIMIT 1").get().id;
     const raw = async (p) => { const r = await fetch(base + p, { headers: { cookie }, redirect: "manual" }); return { status: r.status, loc: r.headers.get("location") }; };
 
@@ -200,8 +200,8 @@ test("연락처 2단: 목록/상세/편집 렌더 + 상한 없음", async (t) =>
     assert.equal(status, 200);
     assert.match(html, /업체 \d+/, "업체 탭");
     assert.match(html, /그룹 \d+/, "그룹 탭");
-    assert.ok(!/관계자 \d+/.test(html), "관계자 탭 없음");
-    assert.ok(!/아티스트 \d+/.test(html), "아티스트 탭 없음");
+    assert.match(html, /href="\/contacts\?tab=associate"[^>]*>관계자 \d+/, "사람 탭은 연락처로 간다");
+    assert.match(html, /href="\/clients\?group=company"[^>]*aria-current="page"/, "현재 = 업체");
 
     // 옛 탭 → 연락처 필터로(검색어 보존)
     assert.deepEqual(await raw("/clients?group=associate"), { status: 302, loc: "/contacts?tab=associate" });

@@ -806,23 +806,6 @@ function getInvoiceForUser(_user, id) {
   return row || null;
 }
 
-/** 인보이스 요약 통계(미수금·이번 달 발행). */
-function invoiceStats(_user) {
-  // 권한은 호출부(dashboard showInvoices)가 게이트 — listInvoices와 동일하게 user 미사용.
-  // 합계는 SQL 집계로(2026-07-09 감사 — 이전엔 전건 로드 후 JS reduce, 청구 누적 시 대시보드 렌더마다 전 행 순회).
-  const month = todayYmd().slice(0, 7); // 'YYYY-MM'
-  const agg = db()
-    .prepare(
-      `SELECT
-         COUNT(*) AS total,
-         COALESCE(SUM(CASE WHEN status = '발행' THEN MAX(amount - paid_amount, 0) END), 0) AS receivable,
-         COALESCE(SUM(CASE WHEN status <> '미발행' AND substr(COALESCE(issued_date, ''), 1, 7) = ? THEN amount END), 0) AS thisMonthIssued
-       FROM invoices`
-    )
-    .get(month);
-  return { receivable: agg.receivable, thisMonthIssued: agg.thisMonthIssued, total: agg.total };
-}
-
 /** 프로젝트의 인보이스 목록(권한 검사). 권한 없으면 null. */
 /** 청구서에 라인이 걸린 프로젝트들(여러 프로젝트 청구서 상세 표시용). */
 function projectsForInvoice(invoiceId) {
@@ -886,7 +869,6 @@ module.exports = {
   listInvoices,
   getInvoiceForUser,
   searchInvoices,
-  invoiceStats,
   listInvoicesForProject,
   projectsForInvoice,
   listPayments,

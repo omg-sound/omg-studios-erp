@@ -62,7 +62,7 @@ function payoutLockedPage(user, what) {
   return errorPage({
     code: 409,
     title: "삭제 불가",
-    message: `이미 지급 처리된 외주 정산 기록이 있어 ${what} 삭제할 수 없습니다. 외주 작업자 > 정산에서 해당 지급을 취소한 뒤 다시 시도하세요.`,
+    message: `이미 지급 처리된 외주 정산 기록이 있어 ${what} 삭제할 수 없습니다. 청구 › 외주 정산에서 해당 지급을 취소한 뒤 다시 시도하세요.`,
     user,
   });
 }
@@ -165,7 +165,7 @@ router.get("/", requireAuth, (req, res) => {
     : "";
 
   const body = `
-    ${pageHeader({ title: "프로젝트", desc: mine ? "내가 관여한 프로젝트" : "전체 프로젝트", action })}
+    ${pageHeader({ title: "프로젝트", action })}
     ${searchBar}
     ${resultNote}
     ${mineToggle}

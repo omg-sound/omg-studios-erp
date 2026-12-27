@@ -73,7 +73,7 @@ router.get("/deliverables", requireStaff, (req, res) => {
     : "";
 
   const body = `
-    ${pageHeader({ title: "자료 전달", desc: admin ? "최근 전달 기록" : "내게 전달된 자료" })}
+    ${pageHeader({ title: "자료 전달" })}
     ${backendNote}
     <div class="card">${list}</div>`;
   res.send(layout({ title: "자료 전달", user: req.user, current: "/deliverables", body })); // 읽기 폭(2026-07-16)

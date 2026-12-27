@@ -1317,6 +1317,15 @@ function sortCellValue(cell) {
   });
 })();
 
+// 탭 줄이 좁은 화면에서 가로로 넘칠 때 현재 탭이 보이게 한다.
+(function () {
+  "use strict";
+  Array.prototype.forEach.call(document.querySelectorAll("[data-tabbar]"), function (bar) {
+    var cur = bar.querySelector("[aria-current]");
+    if (cur && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = cur.offsetLeft - bar.offsetLeft - (bar.clientWidth - cur.offsetWidth) / 2;
+  });
+})();
+
 // [data-menu] <details> 드롭다운(예: 새 클라이언트 유형 선택): 바깥 클릭 시 닫기(네이티브 details는 summary 재클릭 전까지 열림).
 (function () {
   "use strict";
@@ -2985,7 +2994,7 @@ function announceParty(detail) { if (detail && detail.id && detail.name) documen
 })();
 
 // 네비게이션 단축키(2026-07-22): g 다음에 니모닉 문자 → 그 메뉴로 이동(Linear·GitHub식 순차 단축키).
-//  h 대시보드 · p 프로젝트 · s 일정 · d 자료전달 · i 청구 · c 연락처 · o 업체·그룹 · r 매출 · w 외주 · e 환경설정.
+//  h 오늘 · p 프로젝트 · s 일정 · d 자료전달 · i 청구 · c 연락처 · o 업체·그룹 · r 매출 · w 외주 · e 환경설정.
 // ⚠️ 입력 중엔 절대 안 먹는다(사용자 요청): editable 요소 포커스·한글 IME 조합·수식키(⌘/Ctrl/Alt) 조합을 전부 무시.
 // 목적지는 서버가 렌더한 [data-nav-key] 사이드바 링크에서만 찾는다 → 권한 없는 메뉴는 링크 자체가 없어 점프 안 함(403 방지).
 (function () {

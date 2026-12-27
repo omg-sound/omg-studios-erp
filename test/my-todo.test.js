@@ -1,101 +1,99 @@
 "use strict";
 
-// ── 대시보드 '내 할 일'(개인 렌즈) 회귀 잠금(2026-07-22) ──
-// myTodo(user): 담당자 행이 있는 사람의 담당 다가오는 세션 + 미완료 작업.
-// 완료 작업·과거/취소 세션·waived·담당자 없는 계정 제외.
+// ── 첫 화면 '오늘'(개편 9단계 — docs/redesign/09-today.md) ──
+// 🔒 줄의 건수 = 눌러서 도착한 화면의 건수. 처리 권한 없는 사람에게 계산서·입금·외주 지급이 보이지 않는다.
 process.env.NODE_ENV = "test";
 const { tempDbPath, cleanupDb } = require("./helpers");
 process.env.DB_PATH = tempDbPath();
 const test = require("node:test");
 const assert = require("node:assert");
+const express = require("express");
 const { db, init } = require("../src/db");
 init();
-test.after(() => cleanupDb(process.env.DB_PATH, db()));
-const { myTodo } = require("../src/data");
+const { weekSessions, todoList } = require("../src/data");
+const { todayYmd } = require("../src/lib/date");
 
 const D = db();
-// 하우스 엔지니어(로그인 user_id=1) + 담당자 행.
-D.prepare("INSERT INTO users (id, email, role, name, active) VALUES (1, 'eng@x.com', 'staff', '김엔지', 1)").run();
-const mid = D.prepare("INSERT INTO project_managers (name, user_id, active) VALUES ('김엔지', 1, 1)").run().lastInsertRowid;
-// user_id 없는 계정(대표) — 담당자 행 없음.
-D.prepare("INSERT INTO users (id, email, role, name, active) VALUES (2, 'owner@x.com', 'owner', '대표', 1)").run();
+const day = (n) => new Date(Date.parse(`${todayYmd()}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+const USERS = { chief: { id: 1, role: "chief", name: "치프" }, owner: { id: 2, role: "owner", name: "대표" }, staff: { id: 3, role: "staff", name: "스태프" } };
+for (const [role, u] of Object.entries(USERS)) D.prepare("INSERT INTO users (id, email, role, name, active) VALUES (?, ?, ?, ?, 1)").run(u.id, `${role}@x.com`, role, u.name);
+const me = D.prepare("INSERT INTO project_managers (name, user_id, active) VALUES ('치프', 1, 1)").run().lastInsertRowid;
+const ext = D.prepare("INSERT INTO project_managers (name, active) VALUES ('외주김', 1)").run().lastInsertRowid;
+const proj = (title) => D.prepare("INSERT INTO projects (title, project_type, artist, rate) VALUES (?, 'session', '루나', 0)").run(title).lastInsertRowid;
+const sess = (p, type, date, { eng = null, status = "예정" } = {}) => {
+  const id = D.prepare("INSERT INTO sessions (project_id, session_type, session_date, start_time, end_time, status) VALUES (?, ?, ?, '13:00', '17:00', ?)").run(p, type, date, status).lastInsertRowid;
+  if (eng) D.prepare("INSERT INTO session_engineers (session_id, manager_id, worker_rate) VALUES (?, ?, ?)").run(id, eng, eng === ext ? 100000 : 0);
+  return id;
+};
 
-const proj = D.prepare("INSERT INTO projects (title, project_type, artist, rate) VALUES ('루나 1집', 'session', '루나', 0)").run().lastInsertRowid;
+let server, base, role = "chief";
+test.before(async () => {
+  const app = express();
+  app.use((req, _res, next) => { req.user = USERS[role]; next(); });
+  app.use("/", require("../src/routes/dashboard.routes"));
+  app.use("/invoices", require("../src/routes/invoices.routes"));
+  app.use("/workers", require("../src/routes/workers.routes"));
+  await new Promise((r) => { server = app.listen(0, "127.0.0.1", r); });
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+test.after(() => { server.close(); cleanupDb(process.env.DB_PATH, D); });
+const get = async (p, as = "chief") => { role = as; const r = await fetch(base + p); assert.equal(r.status, 200, p); return r.text(); };
+const row = (key, user = USERS.chief) => todoList(user).find((t) => t.key === key);
 
-// 내 담당 작업 — '내 할 일'에 나오지 않는다(개편 5단계: 완료 개념이 없어 '미완료 작업'이 성립하지 않는다).
-D.prepare("INSERT INTO track_tasks (project_id, task_type, status, engineer_id, waived) VALUES (?, 'Mixing', 'Pending', ?, 0)").run(proj, mid);
-
-// 내 담당 다가오는 세션(session_engineers 배정) + 과거 세션(제외).
-const futSess = D.prepare("INSERT INTO sessions (project_id, session_type, session_date, status) VALUES (?, '녹음', '2099-01-01', '예정')").run(proj).lastInsertRowid;
-D.prepare("INSERT INTO session_engineers (session_id, manager_id) VALUES (?, ?)").run(futSess, mid);
-const pastSess = D.prepare("INSERT INTO sessions (project_id, session_type, session_date, status) VALUES (?, '녹음', '2000-01-01', '예정')").run(proj).lastInsertRowid;
-D.prepare("INSERT INTO session_engineers (session_id, manager_id) VALUES (?, ?)").run(pastSess, mid);
-
-test("myTodo: 담당 세션만 — 작업 목록은 없다(개편 5단계)", () => {
-  const t = myTodo({ id: 1 });
-  assert.ok(t, "담당자 있는 계정은 객체 반환");
-  assert.equal(t.name, "김엔지");
-  assert.equal(t.tasks, undefined, "미완료 작업 목록 없음");
+test("처음엔 할 일이 없다고 말한다", async () => {
+  assert.deepEqual(todoList(USERS.chief), []);
+  assert.match(await get("/"), /처리할 일이 없습니다/);
 });
 
-test("myTodo: 옛 '완료' 값이 남은 미래 세션도 담당 세션이다(취소만 빠진다)", () => {
-  const done = D.prepare("INSERT INTO sessions (project_id, session_type, session_date, status) VALUES (?, '녹음', '2099-03-03', '완료')").run(proj).lastInsertRowid;
-  const cancelled = D.prepare("INSERT INTO sessions (project_id, session_type, session_date, status) VALUES (?, '녹음', '2099-03-04', '취소')").run(proj).lastInsertRowid;
-  D.prepare("INSERT INTO session_engineers (session_id, manager_id) VALUES (?, ?), (?, ?)").run(done, mid, cancelled, mid);
-  const ids = myTodo({ id: 1 }).sessions.map((x) => x.id);
-  assert.ok(ids.includes(done), "옛 완료 값 = 살아 있는 일정");
-  assert.ok(!ids.includes(cancelled), "취소는 제외");
-  D.prepare("DELETE FROM sessions WHERE id IN (?, ?)").run(done, cancelled);
+test("일정: 오늘부터 7일만, 취소 제외, 내 담당·담당 없음 표시", () => {
+  const p = proj("일정");
+  const mine = sess(p, "녹음", day(0), { eng: me });
+  const none = sess(p, "녹음", day(6));
+  const rental = sess(p, "촬영 대관", day(1));
+  sess(p, "녹음", day(7)); sess(p, "녹음", day(-1), { eng: me }); sess(p, "녹음", day(2), { status: "취소" });
+  const rows = weekSessions(USERS.chief);
+  assert.deepEqual(rows.map((s) => s.id), [mine, rental, none]);
+  const by = Object.fromEntries(rows.map((s) => [s.id, s]));
+  assert.ok(by[mine].mine && !by[mine].unassigned);
+  assert.ok(by[none].unassigned && !by[none].mine);
+  assert.ok(!by[rental].unassigned, "대관은 담당 엔지니어가 없는 것이 정상");
+  assert.ok(!weekSessions(USERS.staff).some((s) => s.mine));
 });
 
-test("myTodo: 담당 다가오는 세션만(과거 제외)", () => {
-  const t = myTodo({ id: 1 });
-  assert.deepEqual(t.sessions.map((x) => x.id), [futSess], "미래 예정 1건만");
-  assert.equal(t.sessions[0].artist, "루나");
+test("🔒 건수 = 도착 화면의 건수", async () => {
+  const a = proj("오래된 프로젝트"), b = proj("후반만");
+  sess(a, "녹음", day(-60), { eng: ext });
+  D.prepare("INSERT INTO track_tasks (project_id, task_type, status, engineer_id, engineer_name, worker_rate) VALUES (?, 'Mixing', 'Pending', ?, '외주김', 0)").run(a, ext);
+  sess(b, "믹싱", day(-3));
+  const inv = (t, amt, paid, st, d) => D.prepare("INSERT INTO invoices (title, amount, paid_amount, status, tax_status, issued_date) VALUES (?, ?, ?, '발행', ?, ?)").run(t, amt, paid, st, d);
+  inv("미발행분", 4000000, 0, "계산서 미발행", day(-5));
+  inv("부분납", 1000000, 300000, "계산서 발행", day(-10));
+  inv("먼저 발행", 1000000, 0, "계산서 발행", day(-90));
+  inv("끝난 건", 5000000, 5000000, "입금완료", day(-90));
+
+  const bill = row("bill"), inbox = await get(bill.href);
+  assert.equal(Number(inbox.match(/청구 대기 (\d+)/)[1]), bill.count);
+  assert.equal(bill.items[0].title, "오래된 프로젝트", "오래된 것부터");
+  assert.match(inbox, new RegExp(`후반작업 세션 ${row("postprod").count}건`));
+
+  const list = await get(row("tax").href);
+  assert.equal(Number(list.match(/발행 필요 (\d+)/)[1]), row("tax").count);
+  assert.equal(Number(list.match(/발행 완료 (\d+)/)[1]), row("collect").count);
+  assert.equal(row("tax").amount, 4000000);
+  assert.equal(row("collect").amount, 1700000, "입금 확인은 잔금");
+  assert.equal(row("collect").items[0].title, "먼저 발행", "오래된 것부터");
+
+  const pay = row("payout"), workers = await get(pay.href);
+  const onPage = [...workers.matchAll(/미지급 (\d+)건/g)].reduce((n, m) => n + Number(m[1]), 0);
+  assert.equal(onPage, pay.count);
+  assert.deepEqual([pay.count, pay.amount, pay.noRate], [2, 100000, 1]);
 });
 
-test("myTodo: 담당자 행 없는 계정(대표)은 null → 섹션 숨김", () => {
-  assert.equal(myTodo({ id: 2 }), null);
-});
-
-test("myTodo: 존재하지 않는 user·빈 user는 null", () => {
-  assert.equal(myTodo({ id: 999 }), null);
-  assert.equal(myTodo(null), null);
-  assert.equal(myTodo({}), null);
-});
-
-test("myTodo: 대표 엔지니어(다대다 배정 없음)도 내 세션으로 잡힌다", () => {
-  const s2 = D.prepare("INSERT INTO sessions (project_id, session_type, session_date, status, engineer_id) VALUES (?, '믹싱', '2099-02-02', '예정', (SELECT id FROM project_managers WHERE user_id = 1))").run(proj).lastInsertRowid;
-  const t = myTodo({ id: 1 });
-  assert.ok(t.sessions.some((x) => x.id === s2), "engineer_id 매칭 세션 포함");
-});
-
-// ── 대표의 '내 할 일' = 계산서 발행 · 입금 확인(2026-08-02 사용자 결정) ──
-// 🔒 분류가 청구 목록 필터칩(invoiceTaxTab)과 갈리면 카드 건수와 도착지 목록 건수가 어긋난다 — 그 정합을 잠근다.
-const { invoiceTodo } = require("../src/data");
-const OWNER = { id: 2, role: "owner" };
-const CHIEF = { id: 1, role: "chief" };
-
-D.prepare("INSERT INTO invoices (title, amount, paid_amount, status, tax_status) VALUES ('미발행분', 4000000, 0, '발행', '계산서 미발행')").run();
-D.prepare("INSERT INTO invoices (title, amount, paid_amount, status, tax_status) VALUES ('발행됨·미입금', 1000000, 0, '발행', '계산서 발행')").run();
-D.prepare("INSERT INTO invoices (title, amount, paid_amount, status, tax_status) VALUES ('발행됨·부분납', 1000000, 300000, '발행', '계산서 발행')").run();
-D.prepare("INSERT INTO invoices (title, amount, paid_amount, status, tax_status) VALUES ('끝난 건', 5000000, 5000000, '발행', '입금완료')").run();
-
-test("invoiceTodo: 계산서 발행 필요 = 미발행분 총액 / 입금 확인 = 발행됨의 잔금", () => {
-  const t = invoiceTodo(OWNER);
-  assert.ok(t, "대표는 객체 반환");
-  assert.deepEqual(t.bill, { count: 1, amount: 4000000 }, "발행 필요는 총액");
-  // 입금 확인 = 잔금(부분납 반영): 1,000,000 + (1,000,000 - 300,000) = 1,700,000
-  assert.deepEqual(t.collect, { count: 2, amount: 1700000 }, "입금 확인은 잔금");
-});
-
-test("invoiceTodo: 입금완료 건은 어느 쪽에도 안 센다", () => {
-  const t = invoiceTodo(OWNER);
-  assert.equal(t.bill.count + t.collect.count, 3, "전체 4건 중 입금완료 1건 제외");
-});
-
-test("invoiceTodo: 대표가 아니면 null → 청구 줄 자체를 안 그린다", () => {
-  assert.equal(invoiceTodo(CHIEF), null, "치프 제외(사용자 결정)");
-  assert.equal(invoiceTodo({ id: 3, role: "staff" }), null);
-  assert.equal(invoiceTodo(null), null);
+test("🔒 계산서·입금·외주 지급은 치프·대표에게만", async () => {
+  const keys = (u) => todoList(u).map((t) => t.key);
+  assert.deepEqual(keys(USERS.chief), ["bill", "postprod", "tax", "collect", "payout"]);
+  assert.deepEqual(keys(USERS.owner), keys(USERS.chief));
+  assert.deepEqual(keys(USERS.staff), ["bill", "postprod"]);
+  const html = await get("/", "staff");
+  assert.doesNotMatch(html, /₩|계산서 발행|입금 확인|외주 지급/);
 });

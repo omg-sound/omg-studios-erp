@@ -1,92 +1,88 @@
 "use strict";
 
 /**
- * 대시보드 통계 도메인.
- * 전 직원이 프로젝트/마감을 본다. 청구(미수금·이번 달 발행)는 청구권자(치프/대표), 클라이언트 수는 치프에게 노출.
- * data.js에서 분리한 모듈(도메인 모듈화). data.js가 재export하므로 소비자 무변경.
- * cross-domain: invoiceStats(invoices)를 직접 require(무순환 — invoices는 dashboard를 호출하지 않음).
+ * '오늘' 화면의 데이터(개편 9단계 — docs/redesign/09-today.md): 이번 주 일정 + 처리할 일.
+ * 🔒 줄의 건수는 **눌러서 도착한 화면의 건수와 같아야 한다** — 그래서 따로 세지 않고 도착 화면과 같은 함수를 쓴다.
  */
 
 const { db } = require("../db");
-const { canInvoice, isChief, isOwner } = require("../auth");
-const { invoiceStats } = require("./invoices"); // 무순환
-const { getManagerByUserId } = require("./parties");
-const { todayYmd } = require("../lib/date");
+const { canBill, canInvoice } = require("../auth");
+const { listInvoices, listBillableItems, invoiceTaxTab, balanceOf } = require("./invoices");
+const { listBillingDrafts } = require("./billing-drafts");
+const { listProjectManagers, getManagerByUserId } = require("./parties");
+const { workerPayoutSummary } = require("./worker-summary");
+const { upcomingSessions } = require("./sessions");
+const { todayYmd, daysUntilYmd, formatYmdShort } = require("../lib/date");
 
-function dashboardStats(user) {
-  const d = db();
-  const total = d.prepare("SELECT COUNT(*) AS n FROM projects").get().n;
-  const showInvoices = canInvoice(user);
-  const showClients = isChief(user);
-  return {
-    canInvoice: showInvoices,
-    isChief: showClients,
-    total,
-    clients: showClients ? d.prepare("SELECT COUNT(*) AS n FROM parties WHERE kind IN ('company','group') OR is_artist = 1").get().n : null,
-    invoices: showInvoices ? invoiceStats(user) : null,
-  };
+const PREVIEW = 3; // 종류마다 오래된 것부터 보여 줄 줄 수
+
+/** 오늘부터 7일(오늘 포함)의 세션. `mine`=내 담당, `unassigned`=담당 엔지니어 없음(대관은 원래 없어 제외). */
+function weekSessions(user) {
+  const rows = upcomingSessions(user, { limit: 200 }).filter((s) => daysUntilYmd(s.session_date) <= 6);
+  const me = user && user.id ? getManagerByUserId(user.id) : null;
+  const assigned = db().prepare("SELECT manager_id FROM session_engineers WHERE session_id = ?");
+  return rows.map((s) => {
+    const ids = [s.engineer_id, ...assigned.all(s.id).map((r) => r.manager_id)].filter(Boolean).map(Number);
+    return {
+      ...s,
+      mine: !!me && ids.includes(Number(me.id)),
+      unassigned: !ids.length && !s.engineer_name && !/대관$/.test(s.session_type || ""),
+    };
+  });
 }
 
 /**
- * 로그인한 사람의 '내 할 일'(개인 렌즈) — 담당 다가오는 세션.
- * (미완료 작업 목록은 개편 5단계에서 삭제 — 완료 개념이 없어 '미완료'가 성립하지 않는다. 작업은 등록=수주이고
- *  끝났는지는 청구가 말한다.)
- * 담당자 행이 없는 계정(작업에 안 붙는 대표 등)은 null → 대시보드가 섹션 자체를 숨긴다.
- * 대시보드의 '오늘·이번 주 세션'(전체)·'청구 필요'(전체)와 달리 **나에게 배정된 것만** 본다.
+ * 처리할 일 — 0건인 종류는 빠진다. 계산서·입금·외주 지급은 처리 권한(치프·대표)이 있는 사람에게만.
+ * @returns {Array<{key, count, amount?:number, noRate?:number, href, items:Array<{title, sub?:string, date?:string, count?:number, amount?:number, href}>}>}
  */
-function myTodo(user) {
-  if (!user || !user.id) return null;
-  const me = getManagerByUserId(user.id);
-  if (!me) return null;
-  const d = db();
-  const today = todayYmd();
-  // 내 담당 다가오는 세션: 다대다 배정(session_engineers) 또는 대표 엔지니어(engineer_id), 취소 아님·오늘 이후.
-  const sessions = d
-    .prepare(
-      `SELECT DISTINCT s.id, s.session_date, s.session_type, s.all_day, s.start_time,
-              p.id AS project_id, p.title AS project_title, p.artist
-         FROM sessions s
-         JOIN projects p ON p.id = s.project_id
-         LEFT JOIN session_engineers se ON se.session_id = s.id
-        WHERE (se.manager_id = @id OR s.engineer_id = @id)
-          AND s.status <> '취소' AND s.session_date >= @today
-        ORDER BY s.session_date ASC, s.start_time ASC, s.id ASC
-        LIMIT 6`
-    )
-    .all({ id: me.id, today });
-  return { name: me.name, sessions };
+function todoList(user) {
+  const out = [];
+  if (canBill(user)) {
+    const month = todayYmd().slice(0, 7); // 이번 달까지 = 지금 청구할 수 있는 것 전부(기본 달은 월초에 지난달이라 달을 명시한다)
+    const href = `/invoices/inbox?view=payer&month=${month}`;
+    const r = listBillingDrafts(user, { month });
+    const projects = [...r.drafts.flatMap((x) => x.groups), ...r.undecided]
+      .map((g) => ({ title: g.project.title, count: g.items.length, date: g.items.map((i) => i.sortDate).filter(Boolean).sort()[0] || "", href: `/projects/${g.project.id}?tab=invoice` }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    out.push({ key: "bill", count: r.count, href, items: projects });
+    out.push({ key: "postprod", count: r.postprod.length, href, items: r.postprod.map((p) => ({ title: p.title, href: `/projects/${p.id}?tab=tracks` })) });
+  }
+  if (canInvoice(user)) {
+    const invoices = listInvoices(user, {}).reverse(); // 발행일 오래된 순
+    const group = (key, amountOf) => {
+      const rows = invoices.filter((i) => invoiceTaxTab(i) === key);
+      return {
+        count: rows.length, amount: rows.reduce((n, i) => n + amountOf(i), 0), href: `/invoices?filter=${key}`,
+        items: rows.map((i) => ({ title: i.title, sub: i.client_name || "", date: i.issued_date || "", amount: amountOf(i), href: `/invoices/${i.id}` })),
+      };
+    };
+    out.push({ key: "tax", ...group("todo", (i) => Number(i.amount) || 0) });
+    out.push({ key: "collect", ...group("done", balanceOf) });
+    const workers = listProjectManagers({ includeInactive: true, externalOnly: true })
+      .map((w) => ({ w, s: workerPayoutSummary(w) }))
+      .filter((x) => x.s.unpaidCount);
+    const sum = (f) => workers.reduce((n, x) => n + f(x.s), 0);
+    out.push({
+      key: "payout", count: sum((s) => s.unpaidCount), amount: sum((s) => s.unpaidAmt), noRate: sum((s) => s.items.filter((i) => !i.rate).length), href: "/workers",
+      items: workers.map(({ w, s }) => ({ title: w.name, count: s.unpaidCount, amount: s.unpaidAmt, href: `/workers/${w.id}` })),
+    });
+  }
+  return out.filter((t) => t.count).map((t) => ({ ...t, items: t.items.slice(0, PREVIEW) }));
 }
 
-/**
- * 대표의 '내 할 일' — 계산서 발행 · 입금 확인(2026-08-02 사용자 결정: "대표는 할 일이 계산서 발행이랑 입금 확인").
- * 대표도 세션·작업에 배정되지만(myTodo) 실제 업무의 본체는 청구 뒤처리라, 그것만으론 할 일 표면이 비어 있었다.
- * 🔒 **분류는 청구 목록 필터칩과 같은 기준이어야 한다**(`invoiceTaxTab`: 계산서 미발행=todo / 계산서 발행·미입금=done)
- *   — 카드 건수와 눌러서 도착하는 목록의 건수가 다르면 그 자체로 거짓말이 된다(대시보드 '청구 필요' 헤더 링크와 같은 규율).
- *   그래서 `status`(발행/미발행 축)로 거르지 않는다 — 필터칩도 전 건을 세기 때문.
- * 금액 축이 둘인 이유: 발행 필요는 아직 안 끊은 **총액**, 입금 확인은 받을 **잔금**(부분납 반영)이다.
- * 대표만 — 치프는 담당 세션·작업이 이미 할 일 표면이고, 사용자가 대표만으로 정했다.
- */
-function invoiceTodo(user) {
-  if (!isOwner(user)) return null;
-  const TODO = "COALESCE(tax_status, '계산서 미발행') NOT IN ('계산서 발행', '입금완료')"; // NULL도 todo(invoiceTaxTab의 else)
-  const r = db()
-    .prepare(
-      `SELECT
-         COUNT(CASE WHEN ${TODO} THEN 1 END) AS bill_cnt,
-         COALESCE(SUM(CASE WHEN ${TODO} THEN amount END), 0) AS bill_amount,
-         COUNT(CASE WHEN tax_status = '계산서 발행' THEN 1 END) AS collect_cnt,
-         COALESCE(SUM(CASE WHEN tax_status = '계산서 발행' THEN MAX(amount - paid_amount, 0) END), 0) AS collect_amount
-       FROM invoices`
-    )
-    .get();
-  return {
-    bill: { count: r.bill_cnt, amount: r.bill_amount },
-    collect: { count: r.collect_cnt, amount: r.collect_amount },
-  };
+const SHORTCUTS = 5; // 왼쪽 메뉴의 묶음마다 보일 줄 수
+
+/** 왼쪽 메뉴의 바로가기 — 일정이 가까운 프로젝트와, 이미 한 일 중 청구가 안 된 프로젝트(오래된 것부터). */
+function sidebarShortcuts(user) {
+  if (!user) return { upcoming: [], billable: [] };
+  const upcoming = db().prepare(
+    `SELECT p.id, p.title, MIN(s.session_date) AS date FROM sessions s JOIN projects p ON p.id = s.project_id
+     WHERE s.session_date >= ? AND s.status <> '취소' GROUP BY p.id ORDER BY date, MIN(s.start_time), p.id LIMIT ?`
+  ).all(todayYmd(), SHORTCUTS)
+    .map((p) => ({ title: p.title, note: p.date === todayYmd() ? "오늘" : formatYmdShort(p.date), href: `/projects/${p.id}` }));
+  const billable = !canBill(user) ? [] : listBillableItems(user, { pastOnly: true }).groups.slice(0, SHORTCUTS)
+    .map((g) => ({ title: g.project.title, note: String(g.items.length), href: `/projects/${g.project.id}?tab=invoice` }));
+  return { upcoming, billable };
 }
 
-module.exports = {
-  dashboardStats,
-  myTodo,
-  invoiceTodo,
-};
+module.exports = { weekSessions, todoList, sidebarShortcuts };

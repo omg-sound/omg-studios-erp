@@ -2,100 +2,82 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ── 색상 토큰(회색 캔버스 + 흰 표면 + 블루 액센트, R G B 채널) ──
-   2026-07-30 사용자 결정: 팔레트 5종(Linear/Apple/Spotify/Pinterest/Claude)을 폐지하고 **Pinterest 라이트
-   하나만** 남겨 `:root` 기본값으로 접었다. 액센트는 옛 Pinterest 레드(#E60023) 대신 파랑, 모서리는
-   각지게(render.com 톤 — 옛 pill/16px 카드에서 전환). `danger`는 빨강을 유지한다(삭제·경고 신호).
-
-   ── 같은 날 후속(색상 체계 전수 점검, 설계=docs/superpowers/specs/2026-07-30-color-system-accessibility-design.md) ──
-   ⚠️ CSS 주석 안에서는 Tailwind 불투명도 표기(별표 + 슬래시 + 12)를 그대로 쓰지 말 것 — 그 두 글자가 주석을
-   조기 종료해 빌드가 깨진다(2026-07-30 실제로 겪음, `npm run build:css` 출력을 끝 두 줄만 보면 놓친다).
-   🔒 **설계 기준선 = 배지 대비**: 배지는 12% 틴트 위에 **같은 색 글자**를 얹어 대비가 가장 낮은 자리다
-   (틴트가 색상을 품어, 알파를 12%→6%로 낮춰도 3.4~4.05에 머문다 — 알파로는 못 살린다). 그래서 각 색을
-   **배지에서 4.5를 넘는 지점**까지 짙게 잡았고, 그러면 페이지·카드·elevated는 자동으로 함께 통과한다.
-   ⚠️ 색을 밝게 되돌리려면 `test/color-contrast.test.js`가 막는다 — 눈이 아니라 계산이 기준이다.
-   🎨 **페이지 바탕은 흰색이다**(2026-07-30 사용자 판단 — 회색 캔버스를 하루 시도한 뒤 되돌림). 회색 페이지는
-   카드를 떠 보이게 했지만, **`bg-bg`(페이지색)를 카드 안쪽 채움으로 쓰는 관용구**(설정 화면의 분류 헤더·항목 행
-   등)와 겹쳐 화면이 얼룩덜룩해졌다. 그래서 깊이는 톤이 아니라 **보더 + hover 오버레이**가 만든다:
-   `.row-link:hover`가 전경색 6% 오버레이라 흰 바탕에서도 hover가 보인다(surface 채움은 흰 위에 흰이라 무효 —
-   `hover:bg-surface`를 새로 쓰지 말 것). ⚠️`elevated`는 여전히 surface와 달라야 한다(펼침·드로어 바닥). */
+/* ── 색상 토큰(흰 바탕 + 따뜻한 회색 + 검정, R G B 채널) ──
+   2026-12-27 사용자 결정: 파란 액센트를 없애고 Claude 앱의 톤으로. 색이 있는 것은 상태(성공·경고·오류)뿐이다.
+   기준은 눈이 아니라 `test/color-contrast.test.js`(글자 4.5, 폼 경계 3.0). 가장 빡빡한 자리는 배지(12% 틴트 위 같은 색 글자).
+   ⚠️ CSS 주석 안에 별표와 슬래시가 붙는 표기를 쓰지 말 것 — 주석이 끊겨 빌드가 깨진다. */
 :root {
   color-scheme: light;
-  --color-bg: 255 255 255; /* 흰 캔버스(사용자 결정) */
-  --color-surface: 255 255 255; /* 카드·표 — 페이지와 같은 흰색이고, 경계는 보더가 만든다 */
-  --color-elevated: 240 241 242; /* #F0F1F2 펼침·드로어·hover 바닥 */
-  --color-border: 216 217 219; /* #D8D9DB 장식 경계(카드·구분선) */
-  --color-border-strong: 148 149 150; /* #949596 폼 컨트롤 경계 — WCAG 1.4.11(비텍스트 3:1) 충족, .input 전용 */
-  --color-muted: 107 107 107; /* #6B6B6B 보조 텍스트 — 최저(배지) 4.55 */
-  --color-fg: 17 17 17;
-  --color-primary: 0 102 204; /* #0066CC — 최저(배지) 4.68. iOS #007AFF(3.44)·애플 웹 #0071E3(3.98)은 미달 */
-  --color-primary-fg: 255 255 255; /* 흰 글자 on primary = 5.57 */
-  --color-success: 15 112 52; /* #0F7034 — 최저 5.20 */
-  --color-warning: 143 98 0; /* #8F6200 — 최저 4.56 */
-  --color-danger: 198 40 40; /* #C62828 — 최저 4.64. 삭제·경고는 빨강 유지(2026-07-30 사용자 결정) */
-  --color-info: 0 100 143; /* #00648F — 최저 5.42 */
-  /* 매출 차트 막대(비텍스트 권장 3:1). 옛 고정색(#5e6ad2·#22c55e)은 '팔레트마다 겹침' 때문이었고 팔레트가
-     폐지돼 근거가 사라졌다 — 게다가 #22c55e는 흰 배경 2.14로 막대가 묻혔다. 모드별 값으로 전환. */
-  --chart-revenue: 0 102 204; /* 매출 = 액센트 파랑, 페이지 대비 5.23 */
-  --chart-profit: 15 112 52; /* 순이익 = 그린, 5.83 */
+  --color-bg: 255 255 255;
+  --color-surface: 255 255 255; /* 카드·표 — 페이지와 같은 흰색, 경계는 보더가 만든다 */
+  --color-elevated: 240 239 235; /* 왼쪽 메뉴·펼침·드로어 바닥 */
+  --color-border: 225 224 219; /* 장식 경계(카드·구분선) */
+  --color-border-strong: 146 144 137; /* 폼 컨트롤 경계(.input) — 3:1 */
+  --color-muted: 101 99 93;
+  --color-fg: 26 26 25;
+  --color-primary: 26 26 25; /* 주요 버튼·선택 = 글자색과 같은 검정(파랑 없음) */
+  --color-primary-fg: 255 255 255;
+  --color-success: 15 112 52;
+  --color-warning: 143 98 0;
+  --color-danger: 198 40 40; /* 오류·삭제에만 */
+  --color-info: 82 80 75; /* 중립 강조(파랑 아님) */
+  --chart-revenue: 138 136 129;
+  --chart-profit: 26 26 25;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
 
-  /* ── 테마 토큰(폰트·radius·shadow) — 컴포넌트(.card/.btn/.input/.badge)가 이 변수만 참조한다.
-     팔레트 전환 레이어는 없어졌지만(단일 테마) 변수 구조는 유지 — 톤 조정이 여기 한 곳에서 끝난다. */
+  /* 폰트·모서리 토큰 — 컴포넌트(.card/.btn/.input/.badge)가 이 변수만 참조한다. */
   --font-sans: "Pretendard", "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
-  --font-serif: var(--font-sans); /* 세리프 톤 폐지(제목도 sans) — Tailwind font-serif 호환용 별칭 */
-  --font-display: var(--font-sans); /* 제목 글꼴 */
-  /* 각진 모던(render.com 톤). Tailwind borderRadius 스케일(tailwind.config.js)과 같은 방향. */
-  --radius-btn: 0.25rem;
-  --radius-input: 0.25rem;
-  --radius-card: 0.375rem;
-  --radius-badge: 0.1875rem;
-  --shadow-card: 0 1px 3px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.08);
+  --font-serif: var(--font-sans); /* Tailwind font-serif 호환용 별칭 */
+  --font-display: var(--font-sans);
+  --radius-btn: 0.5625rem;
+  --radius-input: 0.625rem;
+  --radius-card: 0.75rem;
+  --radius-badge: 0.375rem;
 }
 
 /* 다크 토큰. data-theme 미지정 시에만 OS를 추종(html[data-theme] 있으면 강제 모드가 이긴다).
-   🔒 **아래 강제 다크 블록과 값이 반드시 같아야 한다** — 두 벌이 복제돼 있어 한쪽만 고치면 OS 다크
-   사용자에게 옛 색이 남고, 그건 눈으로 잡히지 않는다. `color-contrast.test.js`가 두 블록을 대조한다. */
+   🔒 아래 강제 다크 블록과 값이 반드시 같아야 한다 — `color-contrast.test.js`가 두 블록을 대조한다. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --color-bg: 17 17 17;
-    --color-surface: 30 30 30;
-    --color-elevated: 42 42 42;
-    --color-border: 56 56 56;
-    --color-border-strong: 110 110 110; /* #6E6E6E 폼 컨트롤 경계 — 3.27:1 */
-    --color-muted: 176 176 176;
-    --color-fg: 245 245 245;
-    --color-primary: 61 155 255; /* #3D9BFF — 최저(배지) 4.88. 옛 #0A84FF는 배지 4.00·elevated 3.94 미달 */
-    --color-primary-fg: 17 17 17; /* ⚠️ 다크 채움 위 글자는 **어두운 쪽**만 통과(#111 6.59 / 흰색 3.18) */
+    --color-bg: 30 30 28;
+    --color-surface: 36 36 34;
+    --color-elevated: 46 45 42;
+    --color-border: 62 61 57;
+    --color-border-strong: 120 118 111;
+    --color-muted: 176 174 166;
+    --color-fg: 240 239 234;
+    --color-primary: 240 239 234;
+    --color-primary-fg: 26 26 25;
     --color-success: 76 183 130;
     --color-warning: 242 201 76;
-    --color-danger: 242 114 114; /* #F27272 — 최저 4.96. 옛 #EB5757은 배지 4.15 미달 */
-    --color-info: 100 190 255;
-    --chart-revenue: 77 163 255; /* #4DA3FF 다크 대비 7.19 */
-    --chart-profit: 76 183 130; /* #4CB782 7.56 */
-    --shadow-card: 0 1px 3px rgb(0 0 0 / 0.5), 0 8px 24px rgb(0 0 0 / 0.4);
+    --color-danger: 242 114 114;
+    --color-info: 200 198 190;
+    --chart-revenue: 132 130 122;
+    --chart-profit: 240 239 234;
+    --shadow-card: none;
   }
 }
 
 /* 수동 강제 다크(html[data-theme="dark"]) — 위 media 값과 동일(복제, 위 🔒 참조). */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-bg: 17 17 17;
-  --color-surface: 30 30 30;
-  --color-elevated: 42 42 42;
-  --color-border: 56 56 56;
-  --color-border-strong: 110 110 110;
-  --color-muted: 176 176 176;
-  --color-fg: 245 245 245;
-  --color-primary: 61 155 255;
-  --color-primary-fg: 17 17 17;
+  --color-bg: 30 30 28;
+  --color-surface: 36 36 34;
+  --color-elevated: 46 45 42;
+  --color-border: 62 61 57;
+  --color-border-strong: 120 118 111;
+  --color-muted: 176 174 166;
+  --color-fg: 240 239 234;
+  --color-primary: 240 239 234;
+  --color-primary-fg: 26 26 25;
   --color-success: 76 183 130;
   --color-warning: 242 201 76;
   --color-danger: 242 114 114;
-  --color-info: 100 190 255;
-  --chart-revenue: 77 163 255;
-  --chart-profit: 76 183 130;
-  --shadow-card: 0 1px 3px rgb(0 0 0 / 0.5), 0 8px 24px rgb(0 0 0 / 0.4);
+  --color-info: 200 198 190;
+  --chart-revenue: 132 130 122;
+  --chart-profit: 240 239 234;
+  --shadow-card: none;
 }
 
 /* 수동 강제 라이트(html[data-theme="light"]) — OS가 다크여도 라이트 유지.
@@ -122,10 +104,21 @@
     touch-action: manipulation; /* 더블탭 확대 차단 */
     -webkit-font-smoothing: antialiased;
   }
-  /* 제목은 세리프(Anthropic 에디토리얼 톤) — 팔레트가 --font-display로 교체 가능. */
   .font-display {
     font-family: var(--font-display);
     letter-spacing: 0;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: rgb(var(--color-muted));
+  }
+  /* 브라우저가 파랗게 그리는 검색 지우기 단추 */
+  input[type="search"]::-webkit-search-cancel-button {
+    filter: grayscale(1);
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: rgb(var(--color-primary));
   }
   /* 키보드 포커스 표시: 내비·탭·필터 링크 공통(마우스는 :focus-visible로 숨김). */
   a:focus-visible {
@@ -183,7 +176,7 @@
     /* 글자 크기를 **명시**한다(2026-10-13): 프리플라이트가 font-size를 상속시켜서, `.label` 안에 든 칸은 14px(높이 38)·
        밖에 든 칸은 16px(높이 42)로 같은 폼 안에서 높이가 갈렸다. 기본 = 14px/20px·py-2 = 38px.
        작은 칸은 유틸리티(`py-1.5 text-sm` = 34px, btn-sm과 같은 높이)로 덮는다 — utilities 레이어가 components를 이긴다. */
-    @apply w-full border border-border bg-surface px-3 py-2 text-sm text-fg placeholder:text-muted transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20;
+    @apply w-full border border-border bg-surface px-3 py-2 text-sm text-fg placeholder:text-muted transition-colors focus:border-primary focus:outline-none focus:ring-[3px] focus:ring-primary/10;
     border-radius: var(--radius-input); /* Original=0.5rem(rounded-lg) */
     /* 폼 컨트롤 경계만 진하게(WCAG 1.4.11 비텍스트 3:1) — 카드·구분선의 장식 경계(--color-border)는
        그대로 둔다(전부 짙게 하면 화면이 선으로 뒤덮인다). `.input:focus`(특정도 0,2,0)가 이겨 포커스 색은 유지. */
@@ -191,11 +184,11 @@
   }
   /* 셀렉트를 입력칸과 같은 높이로(2026-10-13): 크롬 기본 셀렉트(appearance:auto)는 line-height를 무시해
      같은 클래스의 입력칸보다 1~3px 낮았다. 기본 모양을 끄고 화살표를 배경으로 그리면 높이가 정확히 같아진다.
-     화살표 색은 --color-border-strong(#949596) — 라이트·다크 양쪽에서 보이는 중간 회색. */
+     화살표 색은 --color-border-strong — 라이트·다크 양쪽에서 보이는 중간 회색. */
   select.input:not([multiple]):not([size]) {
     appearance: none;
     -webkit-appearance: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23949596' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23929089' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 0.6rem center;
     background-size: 1em 1em;
@@ -235,6 +228,26 @@
   }
   .badge-info {
     @apply badge bg-info/12 text-info;
+  }
+  /* 왼쪽 메뉴·이름 메뉴의 한 줄(링크·버튼·summary 공용). 선택 = aria-current. */
+  .side-link {
+    @apply flex items-center gap-3 rounded-lg px-3 py-[0.4375rem] text-left text-sm text-fg transition-colors hover:bg-fg/5 active:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40;
+  }
+  .side-link[hidden] {
+    display: none;
+  }
+  .side-link[aria-current="page"] {
+    @apply bg-fg/10;
+  }
+  /* 메뉴 안의 전역 검색 — 상자 없이 메뉴 한 줄처럼 보이고, 누르면 입력칸이 된다. */
+  .side-search {
+    @apply relative;
+  }
+  .side-search form {
+    @apply mb-0;
+  }
+  .side-search .input {
+    @apply rounded-lg border-transparent bg-transparent py-[0.375rem] pl-[2.625rem] placeholder:text-fg hover:bg-fg/5 focus:bg-bg;
   }
   /* 행/카드 클릭 어포던스(소비 레인이 클릭 가능한 행·카드에 적용). 터치엔 hover가 없어 active:로 눌림 피드백. */
   .row-link {
@@ -353,6 +366,7 @@
 @media (max-width: 639.98px) {
   .btn,
   .row-link,
+  .side-link,
   [role="listbox"] > button {
     min-height: 44px;
   }
@@ -712,16 +726,11 @@
   }
 }
 
-/* 제목·주 버튼 굵기(2026-07-30 단일 테마로 접을 때 옛 Pinterest 팔레트에서 승계).
-   @layer 밖이라 마크업의 font-semibold 유틸리티보다 우선한다(레이어 없는 저자 스타일이 이긴다). */
-.font-display { font-weight: 700; letter-spacing: -0.01em; }
-.btn-primary { font-weight: 700; }
+/* 제목 굵기. @layer 밖이라 마크업의 font-semibold 유틸리티보다 우선한다(레이어 없는 저자 스타일이 이긴다). */
+.font-display { font-weight: 600; letter-spacing: -0.02em; }
 
 /* 매출 월별 추세 SVG 바 차트(2026-07-19) — 색은 CSS 클래스(fill), 인라인 style 금지(CSP·함정 #27). */
-/* 색은 **모드별 토큰**(`--chart-*`, 2026-07-30). 옛 고정색(#5e6ad2·#22c55e)은 '팔레트마다 두 막대가 겹친다'
-   (스포티 primary=그린)는 이유였는데 팔레트가 폐지돼 근거가 사라졌고, #22c55e는 흰 배경 대비 2.14로 막대가
-   묻혔다. ⚠️여전히 **primary/success를 직접 참조하지는 않는다** — 액센트를 바꿔도 두 막대가 같은 색으로
-   수렴하지 않게 차트 전용 토큰을 둔다(겹침 방지가 옛 결정의 알맹이였고 그건 유효하다). */
-.rev-bar { fill: rgb(var(--chart-revenue)); }         /* 매출 = 파랑 */
-.rev-bar-profit { fill: rgb(var(--chart-profit)); }   /* 순이익 = 그린 */
+/* 차트 전용 토큰(`--chart-*`)만 쓴다 — primary·success를 직접 참조하면 액센트를 바꿀 때 두 막대가 같은 색이 될 수 있다. */
+.rev-bar { fill: rgb(var(--chart-revenue)); }         /* 매출 = 회색 */
+.rev-bar-profit { fill: rgb(var(--chart-profit)); }   /* 순이익 = 검정 */
 .rev-bar-label { fill: rgb(var(--color-muted)); font-size: 10px; }

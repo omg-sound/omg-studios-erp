@@ -71,14 +71,14 @@ function addressLines(addr) {
  * ⚠️**대비를 낮추지 않았다** — 라벨·푸터는 오히려 올렸다(라벨 3.44→4.55, 푸터 2.68→4.54 on white).
  */
 const C = {
-  ink: "#111111", // 본문·강조 (구 #1f1d1b warm near-black)
-  body: "#6b6b6b", // 보조 텍스트 — 이미 중립이라 값 유지
-  label: "#6b6b6b", // 항목 라벨(청구처·번호·발행됨·이어서) (구 #8a8678)
-  faint: "#767676", // 푸터 안내문 (구 #9c9688 — 참고용 문구라 읽혀야 한다)
-  line: "#c9cacc", // 구분선·납부금액 선 (구 #cfcabb)
-  boxLine: "#d8d9db", // 청구처 박스 테두리 (구 #e2e0d8)
-  rowLine: "#eceef0", // 품목 표 행 선 (구 #ece9df)
-  headFill: "#f4f5f6", // 헤더 배경 (구 #f4f3ee)
+  ink: "#1a1a19", // 본문·강조 (구 #1f1d1b warm near-black)
+  body: "#65635d", // 보조 텍스트 — 이미 중립이라 값 유지
+  label: "#65635d", // 항목 라벨(청구처·번호·발행됨·이어서) (구 #8a8678)
+  faint: "#73716b", // 푸터 안내문 (구 #9c9688 — 참고용 문구라 읽혀야 한다)
+  line: "#c9c8c2", // 구분선·납부금액 선 (구 #cfcabb)
+  boxLine: "#e1e0db", // 청구처 박스 테두리 (구 #e2e0d8)
+  rowLine: "#eeedea", // 품목 표 행 선 (구 #ece9df)
+  headFill: "#f5f4f1", // 헤더 배경 (구 #f4f3ee)
   discount: "#0f7034", // 할인 행 — 앱 success와 통일 (구 #16a34a)
 };
 

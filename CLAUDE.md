@@ -9,7 +9,7 @@
 
 | 고칠 것 | 먼저 읽을 파일 |
 |---|---|
-| 프로젝트·작업·빠른 생성·대시보드 | `.claude/rules/projects.md` |
+| 프로젝트·작업·빠른 생성·오늘 | `.claude/rules/projects.md` |
 | 세션·룸·구글 캘린더 | `.claude/rules/sessions.md` |
 | 청구·청구처·매출·PDF·알림 메일 | `.claude/rules/billing.md` |
 | 연락처·업체·담당자·외주 정산 | `.claude/rules/people.md` |

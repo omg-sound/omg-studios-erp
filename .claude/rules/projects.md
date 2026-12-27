@@ -1,14 +1,14 @@
 ---
 paths:
   - "src/routes/{new,projects,dashboard,search}.routes.js"
-  - "src/views.{new,projects}.js"
+  - "src/views.{new,projects,today}.js"
   - "src/data/{projects,project-write,tracks,dashboard,search}.js"
   - "src/lib/task-order.js"
 ---
 
-# 프로젝트 · 작업 · 빠른 생성 · 대시보드
+# 프로젝트 · 작업 · 빠른 생성 · 오늘
 
-설계: `docs/redesign/01`·`02`·`05`. 화면 상세: `SCREENS.md`.
+설계: `docs/redesign/01`·`02`·`05`·`09`. 화면 상세: `SCREENS.md`.
 
 ## 빠른 생성 `/new`
 - 이름 + 일정만으로 세션·작업을 만든다. 새 이름이면 프로젝트를 **같은 트랜잭션**에서 만든다. 옛 `/projects/new`는 302.
@@ -41,6 +41,8 @@ paths:
 - 목록 요약은 묶음 조회(`listProjectSummaries`)로. 행마다 쿼리하지 않는다(`session-list-batch.test.js`).
 - **'내 프로젝트만'은 기본 켜짐, 대표만 기본 꺼짐.** 마지막 선택을 기억하지 않는다. 주소에는 **기본과 다른 상태만** 싣고 그 판단은 라우트의 `mineParam` 하나가 한다(탭·검색·더 보기·상세 복귀 모두). 내 것이 0건이면 전체 보기 버튼을 준다.
 
-## 대시보드
-- '청구 필요' 카드는 진행 중 프로젝트의 미청구도 보인다(목록 탭보다 넓다 — 의도). 링크에는 `&mine=0`.
-- '내 할 일' = 담당하는 다가오는 세션(`myTodo`). 대표에게는 계산서 발행·입금 확인 두 줄(`invoiceTodo`)이 붙고, 🔒 분류는 청구 목록 칩(`invoiceTaxTab`)과 같아야 한다.
+## 오늘(`/`, 첫 화면)
+- 일정(오늘부터 7일)과 처리할 일만 있다. 현황 숫자 카드·설명 문구를 다시 넣지 않는다.
+- 🔒 줄의 건수 = 눌러서 도착한 화면의 건수. 따로 세지 않고 도착 화면의 함수를 쓴다(`listBillingDrafts`·`invoiceTaxTab`·`workerPayoutSummary`). 회귀 `my-todo.test.js`.
+- 계산서 발행·입금 확인·외주 지급은 치프·대표에게만(`canInvoice`). 연체·독촉 표시는 넣지 않는다.
+- '담당 없음'은 대관을 빼고 센다(엔지니어가 없는 것이 정상).

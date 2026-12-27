@@ -858,6 +858,14 @@ function listClients({ kind } = {}) {
   return db().prepare("SELECT * FROM parties WHERE kind IN ('company','group') OR is_artist = 1 ORDER BY " + hangulFirstOrder("name")).all().map(withLegacy);
 }
 
+/** '연락처' 메뉴 탭의 건수 — 사람은 검색어를 반영하고 업체·그룹은 전체. */
+function peopleCounts(q) {
+  const out = {};
+  for (const tab of ["all", "artist", "associate", "worker", "staff"]) out[tab] = listContacts({ q: q || undefined, tab }).length;
+  for (const kind of ["company", "group"]) out[kind] = db().prepare("SELECT COUNT(*) AS n FROM parties WHERE kind = ?").get(kind).n;
+  return out;
+}
+
 /** 업체·그룹·아티스트 검색(전역 검색 suggest 전용, 2026-08-22 감사) — listClients() 전량 로드 후 JS 필터 대신
  * SQL LIKE + LIMIT로 직접 거른다(검색창은 키 입력마다 호출돼 업체가 늘수록 매 타이핑이 그만큼 느려졌다). */
 function searchClients(q, limit = 5) {
@@ -1121,6 +1129,7 @@ module.exports = {
   listSessionsForWorker,
   setTaskPayout,
   listContacts,
+  peopleCounts,
   listAssociates,
   listClients,
   searchClients,

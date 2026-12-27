@@ -36,7 +36,7 @@ const {
 
 /** 목록 상단 버튼 — '새 프로젝트' 대신 빠른 생성(/new, 세션/작업 고르기 메뉴). 프로젝트는 이름을 쓰면 자동 생성된다. */
 function newProjectMenu() {
-  return newMenu({ ret: "/projects" });
+  return `<div class="sm:hidden">${newMenu({ ret: "/projects" })}</div>`; // 데스크톱은 사이드바 버튼 하나만
 }
 
 

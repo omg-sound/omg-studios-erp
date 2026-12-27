@@ -12,7 +12,7 @@ const { mountDom, fire } = require("./helpers-dom");
 
 const sidebar = `
   <aside>
-    <a href="/" data-nav-key="h">대시보드</a>
+    <a href="/" data-nav-key="h">오늘</a>
     <a href="/projects" data-nav-key="p">프로젝트</a>
     <a href="/invoices" data-nav-key="i">청구</a>
   </aside>

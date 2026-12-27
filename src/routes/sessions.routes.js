@@ -249,7 +249,7 @@ router.get("/sessions", requireAuth, (req, res) => {
   const body = `
     ${flashBanner(req.query)}
     ${editable ? calendarCheckBanner(calendarCheck.pending().length) : ""}
-    ${pageHeader({ title: "일정", desc: "스튜디오 세션(녹음 · 믹싱 · 마스터링)", action: viewToggle })}
+    ${pageHeader({ title: "일정", action: viewToggle })}
     ${content}`;
   res.send(layout({ title: "일정", user: req.user, current: "/sessions", body, wide: true })); // 목록·캘린더 모두 넓게(2026-07-16 레이아웃 통일)
 });

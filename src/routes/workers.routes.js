@@ -14,6 +14,7 @@ const { asyncHandler } = require("../lib/async");
 const { logAudit } = require("../lib/audit"); // 파괴적·재무 액션 기록(fail-safe)
 const { buildUpload, decodeName, detectMimeFromFile } = require("../lib/attachments"); // 첨부 보안 로직 공용(2026-07-09 통합)
 const { layout, pageHeader, esc, flashBanner, emptyState, errorPage, formatKRW, tabBar, explain, fileViewerPage, copyable, dirtyActionRow, dateCombo } = require("../views");
+const { billingTabs } = require("../views.billing");
 const { contactPanes } = require("../views.contacts"); // 2단 골격 공용(연락처·업체·매출과 동일)
 const { workerNameList, workerPayoutCard, workerEmptyPane } = require("../views.workers");
 const { safePath } = require("../lib/nav");
@@ -120,9 +121,10 @@ function renderWorkers(req, sel, rightHtml) {
   const right = rightHtml || `${workerEmptyPane()}${isChief(req.user) ? addForm : ""}`;
   const body = `
     ${flashBanner(req.query)}
-    ${pageHeader({ title: "외주 작업자", desc: "로그인 없이 작업 담당자로 쓰는 외부 인력. 작업 히스토리·정산 관리.", action: `<a href="/workers/export.csv" class="btn-ghost btn-sm">정산 CSV</a>` })}
-    ${contactPanes({ left, right, hasSelection: !!sel, backHref: safePath(req.query.return) || "/workers", backLabel: "외주 작업자" })}`;
-  return layout({ title: sel ? sel.name : "외주 작업자", user: req.user, current: "/workers", body, wide: true });
+    ${pageHeader({ title: "청구", action: `<a href="/workers/export.csv" class="btn-ghost btn-sm">정산 CSV</a>` })}
+    ${billingTabs("workers", { user: req.user })}
+    ${contactPanes({ left, right, hasSelection: !!sel, backHref: safePath(req.query.return) || "/workers", backLabel: "외주 정산" })}`;
+  return layout({ title: sel ? sel.name : "외주 정산", user: req.user, current: "/workers", body, wide: true });
 }
 
 router.get("/", requireInvoice, (req, res) => {

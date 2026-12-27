@@ -3,6 +3,7 @@ const express = require("express");
 const { requireInvoice } = require("../auth");
 const { revenueSummary, revenueByStaff, revenueForStaff, revenueUnattributed, revenueByPayer, revenueForPayer, revenueYears, revenueByType, revenueTax, revenueCsv, listInvoices } = require("../data");
 const { revPeriodControl, revTabs, revOverview, revStaffList, revPayerList, revStaffDetail, revPayerDetail } = require("../views.revenue");
+const { billingTabs } = require("../views.billing");
 const { contactPanes } = require("../views.contacts");
 const { layout, pageHeader, esc, emptyState } = require("../views");
 const { todayYmd } = require("../lib/date");
@@ -18,9 +19,9 @@ function parsePeriod(req) {
 }
 function periodQS({ year, month }) { return `year=${year}&month=${month === "all" ? "all" : month}`; }
 
-// 패널 고정 높이 = 뷰포트 − 상단(py-6 + pageHeader + 기간 컨트롤 + 탭바). 연락처(11rem)보다 기간 컨트롤 줄만큼 낮다.
+// 패널 고정 높이 = 뷰포트 − 상단(py-6 + pageHeader + 기간 컨트롤 + 탭바). 연락처(14rem)보다 보기 전환 줄만큼 낮다.
 // ⚠️ Tailwind는 소스 리터럴만 스캔하므로 동적 조립 금지(함정 #27). 값은 브라우저 실측으로 확정(Task 6).
-const REV_PANE_H = "lg:h-[calc(100vh-15.5rem)]";
+const REV_PANE_H = "lg:h-[calc(100vh-18.25rem)]";
 
 // 매출 메인(탭: 개요/스탭별/업체·개인별). 스탭별·업체개인별은 마스터-디테일(왼쪽 순위 목록 + 오른쪽 상세 패널).
 router.get("/", requireInvoice, (req, res) => {
@@ -79,10 +80,11 @@ router.get("/", requireInvoice, (req, res) => {
     content = revOverview({ summary, topStaff, topPayer, byType: revenueByType(period), tax: revenueTax(period), ...period });
   }
   const body = `
-    ${pageHeader({ title: "매출", desc: "공급가(VAT 제외)·발행일 기준. 순이익 = 매출 − 외주 지급.", action: tab === "overview" ? `<a href="/revenue/export.csv?${periodQS(period)}" class="btn-ghost btn-sm">매출 CSV</a>` : "" })}
-    ${tab === "overview" ? revPeriodControl({ ...period, years, tab }) : ""}
+    ${pageHeader({ title: "청구", desc: "공급가(VAT 제외)·발행일 기준. 순이익 = 매출 − 외주 지급.", action: tab === "overview" ? `<a href="/revenue/export.csv?${periodQS(period)}" class="btn-ghost btn-sm">매출 CSV</a>` : "" })}
+    ${billingTabs("revenue", { user: req.user })}
     ${revTabs({ tab, ...period })}
-    <div class="mt-4">${content}</div>`;
+    ${tab === "overview" ? revPeriodControl({ ...period, years, tab }) : ""}
+    ${content}`;
   // 세 탭 모두 넓게. 스탭별·업체개인별은 마스터-디테일이라 남는 폭을 상세 패널이 쓴다(contactPanes 내부가
   // 오른쪽을 max-w-content로 감싸 읽기 폭은 그대로 보장 — 2026-07-19, 698c596의 읽기 폭 결정을 대체).
   res.send(layout({ title: "매출", user: req.user, current: "/revenue", body, wide: true }));

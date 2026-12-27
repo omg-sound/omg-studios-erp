@@ -7,8 +7,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { ROLE_LABELS } = require("./config");
-const { currentThemeAttrs } = require("./lib/request-theme");
+const { currentThemeAttrs, currentShortcuts } = require("./lib/request-theme");
 
 /**
  * 캐시 버스팅 버전: 배포 때마다 새로 빌드되는 정적 자산(app.css·app.js)의 mtime+size로 산출.
@@ -87,12 +86,18 @@ function formatBytes(bytes) {
 
 // ── 라인 아이콘(lucide 스타일, currentColor stroke) ──
 const ICONS = {
-  dashboard: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
-  projects: '<line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/><line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/><line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/><line x1="14" y1="2" x2="14" y2="6"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="16" y1="18" x2="16" y2="22"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/>',
+  chevrons: '<path d="m8 10 4-4 4 4M8 14l4 4 4-4"/>',
+  eye: '<path d="M3 12s3.2-6 9-6 9 6 9 6-3.2 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/>',
+  theme: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/>',
+  logout: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/>',
+  dashboard: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  projects: '<path d="M6 4h12M5 7.5h14"/><rect x="4" y="11" width="16" height="9" rx="2"/>',
   deliverables: '<path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
   sessions: '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
-  invoices: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/>',
-  contacts: '<path d="M16 18a4 4 0 0 0-8 0"/><rect width="18" height="18" x="3" y="4" rx="2"/><circle cx="12" cy="10" r="2"/><line x1="8" x2="8" y1="2" y2="4"/><line x1="16" x2="16" y1="2" y2="4"/>',
+  invoices: '<path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2z"/><path d="M9 8.5h6M9 12.5h6"/>',
+  contacts: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.6-4 3.3-6 7-6s6.4 2 7 6"/>',
   clients: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
   workers: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
   settings: '<path d="M12 20h9"/><path d="M3 20h3"/><path d="M18 4h3"/><path d="M3 4h9"/><path d="M15 7a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M9 23a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/>',
@@ -107,31 +112,21 @@ function icon(name, cls = "h-5 w-5") {
   return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 }
 
-// 네비게이션 단일 정의(사이드바 그룹 렌더 + navItemsFor 공유).
-// access: all=전원 / editor=편집자(치프·스태프·대표) / staff=치프·스태프(대표 숨김: 자료 전달·관리) / invoice=치프·대표 / chief=치프 전용.
-// group: 사이드바 그룹 키(ops 운영 / billing 청구 / manage 관리) — navItemsFor 필터(access)와는 무관.
-// navKey = 네비게이션 단축키 문자(g 다음에 누름, 니모닉). 접근 가능한 메뉴만 렌더되므로 권한 반영은 자동
-// (app.js가 렌더된 [data-nav-key] 링크에서만 목적지를 찾음 → 권한 없는 곳으로 점프해 403 나는 일 없음).
+// 메뉴 단일 정의. access: all=전원 / editor=편집자 / staff=치프·스태프(대표 숨김) / billing=전원 / invoice=치프·대표.
+// place: main=왼쪽 메뉴 / more=맨 아래 이름 메뉴 / tab=`under` 화면의 탭(왼쪽에는 안 보이고 단축키만 남는다).
+// navKey = g 다음에 누르는 글자. app.js가 렌더된 [data-nav-key] 링크에서만 목적지를 찾아 권한 없는 곳으로는 안 간다.
 const NAV = [
-  { href: "/", label: "대시보드", key: "dashboard", navKey: "h", access: "all", group: "ops" },
-  { href: "/projects", label: "프로젝트", key: "projects", navKey: "p", access: "all", group: "ops" },
-  { href: "/sessions", label: "일정", key: "sessions", navKey: "s", access: "all", group: "ops" },
-  { href: "/deliverables", label: "자료 전달", key: "deliverables", navKey: "d", access: "staff", group: "ops" },
-  { href: "/invoices/inbox", label: "청구", key: "invoices", navKey: "i", access: "billing", group: "billing" }, // 첫 화면 = 청구 대기함(개편 3단계)
-  { href: "/contacts", label: "연락처", key: "contacts", navKey: "c", access: "editor", group: "manage" },
-  { href: "/clients", label: "업체·그룹", key: "clients", navKey: "o", access: "editor", group: "manage" },
-  { href: "/equipment", label: "장비", key: "equipment", navKey: "q", access: "editor", group: "manage" },
-  // 청구 그룹 순서 = **돈의 흐름**(청구 → 매출 → 정산): 외주 작업자는 '정산'이라 매출 뒤에 온다(2026-07-20 사용자 요청).
-  { href: "/revenue", label: "매출", key: "revenue", navKey: "r", access: "invoice", group: "billing" },
-  { href: "/workers", label: "외주 작업자", key: "workers", navKey: "w", access: "invoice", group: "billing" },
-  { href: "/settings", label: "환경설정", key: "settings", navKey: "e", access: "staff", group: "manage" },
-];
-
-// 사이드바 그룹 순서·소제목. navItemsFor 결과를 group 키로 묶어 렌더(빈 그룹은 자동 생략).
-const NAV_GROUPS = [
-  { key: "ops", label: "운영" },
-  { key: "billing", label: "청구" },
-  { key: "manage", label: "관리" },
+  { href: "/", label: "오늘", key: "dashboard", navKey: "h", access: "all", place: "main" },
+  { href: "/sessions", label: "일정", key: "sessions", navKey: "s", access: "all", place: "main" },
+  { href: "/projects", label: "프로젝트", key: "projects", navKey: "p", access: "all", place: "main" },
+  { href: "/invoices/inbox", label: "청구", key: "invoices", navKey: "i", access: "billing", place: "main" },
+  { href: "/contacts", label: "연락처", key: "contacts", navKey: "c", access: "editor", place: "main" },
+  { href: "/clients", label: "업체·그룹", key: "clients", navKey: "o", access: "editor", place: "tab", under: "/contacts" },
+  { href: "/workers", label: "외주 정산", key: "workers", navKey: "w", access: "invoice", place: "tab", under: "/invoices/inbox" },
+  { href: "/revenue", label: "매출", key: "revenue", navKey: "r", access: "invoice", place: "tab", under: "/invoices/inbox" },
+  { href: "/settings", label: "환경설정", key: "settings", navKey: "e", access: "staff", place: "more" },
+  { href: "/equipment", label: "장비", key: "equipment", navKey: "q", access: "editor", place: "more" },
+  { href: "/deliverables", label: "자료 전달", key: "deliverables", navKey: "d", access: "staff", place: "more" },
 ];
 
 /**
@@ -156,8 +151,8 @@ function newMenu({ ret = "", full = false, shortcut = false } = {}) {
           <span class="mt-0.5 block text-xs leading-snug text-muted">${esc(k.desc)}</span>
         </a>`).join("");
   return `
-    <details class="relative ${full ? "mb-6 block" : "ml-auto inline-block"}" data-menu data-new-menu>
-      <summary ${shortcut ? 'data-new-shortcut title="새로 만들기 · n" ' : ""}class="btn-primary ${full ? "flex w-full" : ""} cursor-pointer select-none list-none items-center justify-center gap-1.5 [&::-webkit-details-marker]:hidden">+ 새로 만들기</summary>
+    <details class="relative ${full ? "block" : "ml-auto inline-block"}" data-menu data-new-menu>
+      <summary ${shortcut ? 'data-new-shortcut title="새로 만들기 · n" ' : ""}class="${full ? "side-link cursor-pointer" : "btn-primary cursor-pointer items-center justify-center gap-1.5"} select-none list-none [&::-webkit-details-marker]:hidden">${full ? `${icon("plus", "h-[18px] w-[18px] shrink-0")}<span>새로 만들기</span>` : "+ 새로 만들기"}</summary>
       <div class="absolute ${full ? "left-0 right-0" : "right-0 w-72"} z-30 mt-1 overflow-hidden rounded-lg border border-border bg-bg py-1 text-left shadow-lg">${items}
       </div>
     </details>`;
@@ -187,37 +182,80 @@ function navItemsFor(user) {
   });
 }
 
+const sideIcon = (name) => icon(name, "h-[18px] w-[18px] shrink-0");
+const navAttrs = (i) => ` data-nav-key="${i.navKey}" title="${esc(i.label)} · g ${i.navKey}"`;
+
 function sidebarLinks(user, current) {
   const items = navItemsFor(user);
-  const renderLink = (i) => {
-    const active = i.href === current;
-    // 활성 표시 = 좌측 레일(border-l-2 border-primary). 비활성도 투명 레일로 폭을 맞춰 레이아웃 흔들림 방지.
-    const cls = active
-      ? "border-l-2 border-primary bg-primary/10 text-primary"
-      : "border-l-2 border-transparent text-fg/70 hover:bg-fg/5 hover:text-fg";
-    // data-nav-key: 네비게이션 단축키(g 다음 이 문자)의 목적지. app.js가 렌더된 링크에서만 찾으므로 권한 반영 자동.
-    // title: 데스크톱 hover 툴팁으로 단축키를 알려 발견성 확보(예: "프로젝트 · g p").
-    const nk = i.navKey ? ` data-nav-key="${i.navKey}" title="${esc(i.label)} · g ${i.navKey}"` : "";
-    return `<a href="${i.href}"${nk} class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${cls}">
-        ${icon(i.key, "h-[18px] w-[18px] shrink-0")}<span>${esc(i.label)}</span></a>`;
-  };
-  return NAV_GROUPS.map((g) => {
-    const groupItems = items.filter((i) => i.group === g.key);
-    if (!groupItems.length) return ""; // 권한상 빈 그룹은 소제목까지 숨김
-    return `<div class="space-y-0.5">
-      <div class="px-3 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted">${esc(g.label)}</div>
-      ${groupItems.map(renderLink).join("\n")}
-    </div>`;
-  })
-    .filter(Boolean)
-    .join("\n");
+  const here = NAV.find((i) => i.href === current);
+  const active = (here && here.under) || current;
+  const main = items.filter((i) => i.place === "main").map((i) =>
+    `<a href="${i.href}"${navAttrs(i)} class="side-link"${i.href === active ? ' aria-current="page"' : ""}>${sideIcon(i.key)}<span>${esc(i.label)}</span></a>`);
+  // 탭으로 옮긴 화면은 단축키(g o·g w·g r)의 목적지로만 남긴다.
+  const tabs = items.filter((i) => i.place === "tab").map((i) => `<a href="${i.href}" data-nav-key="${i.navKey}" hidden></a>`);
+  return main.concat(tabs).join("\n");
+}
+
+/** 왼쪽 메뉴의 바로가기 두 묶음 — 다가오는 일정(날짜)·청구할 것(건수). 자료는 요청 컨텍스트에서 온다(server.js). */
+function sidebarShortcuts() {
+  const { upcoming, billable } = currentShortcuts();
+  const group = (label, rows) => (rows.length
+    ? `<div class="mt-6"><div class="px-3 pb-1 text-xs text-muted">${label}</div>${rows.map((r) =>
+        `<a href="${esc(r.href)}" class="side-link justify-between"><span class="min-w-0 truncate">${esc(r.title)}</span><span class="shrink-0 tabular text-muted">${esc(r.note)}</span></a>`).join("")}</div>`
+    : "");
+  return group("다가오는 일정", upcoming) + group("청구할 것", billable);
+}
+
+/** 맨 아래 이름 메뉴 — 설정·장비·자료 전달·보기 모드·테마·로그아웃. */
+function accountMenu(user, current) {
+  const name = user.name || user.email || "";
+  const role = { chief: "치프", owner: "대표", staff: "스태프" }[user.role] || user.role;
+  const more = navItemsFor(user).filter((i) => i.place === "more").map((i) =>
+    `<a href="${i.href}"${navAttrs(i)} class="side-link"${i.href === current ? ' aria-current="page"' : ""}>${sideIcon(i.key)}<span>${esc(i.label)}</span></a>`).join("");
+  const viewAs = user.role === "chief" || user.real_role === "chief"
+    ? `<form method="post" action="/viewas" class="side-link">${sideIcon("eye")}<label for="viewas-select" class="shrink-0">보기 모드</label>
+          <select id="viewas-select" name="role" class="ml-auto min-w-0 cursor-pointer bg-transparent text-right text-muted focus:outline-none" data-autosubmit>
+            <option value="chief" ${!user.view_as ? "selected" : ""}>치프</option>
+            <option value="owner" ${user.view_as === "owner" ? "selected" : ""}>대표</option>
+            <option value="staff" ${user.view_as === "staff" ? "selected" : ""}>스태프</option>
+          </select></form>`
+    : "";
+  return `<details class="relative border-t border-border p-2" data-menu data-account-menu>
+        <summary class="side-link cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+          <span class="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary text-[11px] text-primary-fg" aria-hidden="true">${esc([...name][0] || "")}</span>
+          <span class="min-w-0 truncate">${esc(name)} <span class="text-muted">· ${esc(role)}${user.view_as ? "로 보는 중" : ""}</span></span>
+          <span class="ml-auto text-muted">${icon("chevrons", "h-4 w-4")}</span>
+        </summary>
+        <div class="absolute bottom-full left-2 right-2 z-30 mb-1 rounded-xl border border-border bg-bg p-1 shadow-lg">
+          ${more}
+          ${viewAs}
+          <button type="button" data-theme-toggle class="side-link w-full">${sideIcon("theme")}<span data-theme-label>테마</span></button>
+          <div class="my-1 border-t border-border"></div>
+          <a href="/logout" class="side-link">${sideIcon("logout")}<span>로그아웃</span></a>
+        </div>
+      </details>`;
+}
+
+/**
+ * 상단 줄의 위치 표시(메뉴 이름 / 화면 제목). pageHeader가 그린 돌아가기 링크(data-page-back, ?return= 반영)가
+ * 있으면 본문에서 빼내 그 링크를 앞자리에 쓴다 — 같은 길이 두 곳에 보이지 않게.
+ */
+const BACK_LINK_RE = /<a href="([^"]*)" data-page-back[^>]*>[\s\S]*?<span>([^<]*)<\/span><\/a>/;
+function topCrumb({ title, current, body }) {
+  const m = body.match(BACK_LINK_RE);
+  const nav = NAV.find((i) => i.href === current);
+  const root = nav && nav.under ? NAV.find((i) => i.href === nav.under) : nav;
+  // 돌아가기 주소·라벨은 pageHeader가 이미 esc한 HTML이다.
+  const parent = m ? { href: m[1], label: m[2] } : root && root.label !== title ? { href: root.href, label: esc(root.label) } : null;
+  const html = `${parent ? `<a href="${parent.href}" class="shrink-0 text-muted hover:text-fg" data-crumb-back>${parent.label}</a><span class="text-muted" aria-hidden="true">/</span>` : ""}<span class="min-w-0 truncate">${esc(title)}</span>`;
+  return { html, body: m ? body.replace(m[0], "") : body };
 }
 
 const WORDMARK = `<span class="font-display text-[17px] font-semibold text-fg">OMG Studios</span>`;
 
 // 파비콘: 인라인 SVG data-URI — 정적 파일·추가 요청이 없고 404가 날 수 없다(CSP img-src 'self' data: 로 허용).
-// 파랑(#0066CC = --color-primary) 각진 사각 배경 + 흰 "ERP" 모노그램. 라이트·다크 브라우저 크롬 모두에서 읽힌다.
-const FAVICON = `<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230066CC'/%3E%3Ctext x='16' y='21' fill='%23fff' font-family='Helvetica,Arial,sans-serif' font-size='12' font-weight='700' letter-spacing='-.5' text-anchor='middle'%3EERP%3C/text%3E%3C/svg%3E" />`;
+// 검정(--color-primary) 배경 + 흰 "ERP" 모노그램. 라이트·다크 브라우저 크롬 모두에서 읽힌다.
+const FAVICON = `<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%231A1A19'/%3E%3Ctext x='16' y='21' fill='%23fff' font-family='Helvetica,Arial,sans-serif' font-size='12' font-weight='700' letter-spacing='-.5' text-anchor='middle'%3EERP%3C/text%3E%3C/svg%3E" />`;
 
 const FONT_LINKS = `<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <!-- ⚠️ 구글 폰트(Inter + Source Serif 4) 링크 제거(2026-07-30 단일 테마 전환). 렌더를 막는 서드파티 요청인데
@@ -232,13 +270,10 @@ const FONT_LINKS = `<link rel="preconnect" href="https://cdn.jsdelivr.net" cross
  * 전체 페이지 레이아웃.
  * @param {{title:string, user?:object, current?:string, body:string, full?:boolean}} opts
  */
-// 레이아웃 통일(2026-07-16 사용자 '구성안'): 바깥 컨테이너를 **항상 max-w-wide(1760, 중앙정렬)**로 고정 →
-// 페이지마다 사이드바 위치가 바뀌던 것(가변 max-w 중앙정렬의 부작용) 해소. main 폭만 페이지별로:
-//   wide=true → 목록·표·캘린더·대시보드: main 전체 폭 사용(적극적). / 기본(wide=false) → 폼·상세: main 안에서
-//   읽기 폭(max-w-content 768) 좌측 정렬(입력칸이 화면 끝까지 늘어나 스캔 힘든 것 방지·시선 분산 최소화, 2026-07-16 1024→768). 사이드바는 어느 쪽이든 고정.
+// 틀 = 회색 왼쪽 메뉴(고정) + 얇은 상단 줄 + 본문. 메뉴·상단 줄의 위치는 모든 화면이 같다.
+//   wide=true → 목록·표·캘린더(전체 폭) / 기본 → 폼·상세(읽기 폭, 가운데).
 function layout({ title, user, current = "", body, wide = false, recent = null }) {
-  const roleLabel = user ? (ROLE_LABELS[user.role] || user.role) : "";
-  const who = user ? `${esc(user.name || user.email)} · ${roleLabel}` : "";
+  const crumb = user ? topCrumb({ title, current, body }) : null;
   // <html>에 data-theme를 **서버가 첫 페인트에** 렌더(FOUC 방지, 2026-07-21 사용자 리포트 '다크 모드 깜빡').
   // 값은 쿠키(app.js·theme-init.js가 기록)에서 요청 컨텍스트로 온다. 쿠키 없으면 테마 미설정(=OS 추종).
   // theme-init.js는 폴백으로 남아(첫 방문·OS 변경) 쿠키를 다시 맞춘다. 팔레트 축은 2026-07-30 폐지.
@@ -252,7 +287,7 @@ function layout({ title, user, current = "", body, wide = false, recent = null }
   ${FAVICON}
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#1e1e1c" media="(prefers-color-scheme: dark)" />
   <!-- 테마 조기 적용(FOUC 방지): 저장된 data-theme를 CSS보다 먼저 세팅(동기 로드, CSP-safe 외부 파일). -->
   <script src="/js/theme-init.js?v=${ASSET_VERSION}"></script>
   ${FONT_LINKS}
@@ -262,70 +297,42 @@ function layout({ title, user, current = "", body, wide = false, recent = null }
   ${
     user
       ? `
-  <!-- 모바일 상단바 -->
-  <header class="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-elevated/80 px-4 py-3 backdrop-blur sm:hidden">
-    <button id="navToggle" class="btn-ghost px-3 py-1.5" aria-label="메뉴" aria-expanded="false">
-      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
-    </button>
-    ${WORDMARK}
-    <div class="flex items-center gap-1">
-      <!-- 모바일 전역 검색: 좁은 상단바엔 typeahead 부적합 → 아이콘으로 /search(자체 검색창 보유) 이동(2026-07-21). -->
-      <a href="/search" class="btn-ghost px-2 py-1.5" aria-label="검색">
-        <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-      </a>
-      <a href="/logout" class="text-sm text-muted hover:text-fg">로그아웃</a>
-    </div>
-  </header>
-
-  <div class="mx-auto flex w-full max-w-wide gap-8 px-4 py-6 sm:px-6">
-    <!-- 사이드바(데스크톱) / 드로어(모바일) -->
-    <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 hidden w-64 transform border-r border-border bg-elevated p-4 transition sm:sticky sm:top-6 sm:z-0 sm:block sm:w-56 sm:translate-x-0 sm:self-start sm:max-h-[calc(100vh-3rem)] sm:overflow-y-auto sm:border-0 sm:bg-transparent sm:p-0">
-      <!-- 모바일 드로어 헤더: 로고 + 닫기(X) 버튼 -->
-      <div class="mb-4 flex items-center justify-between sm:hidden">
-        ${WORDMARK}
-        <button id="navDrawerClose" class="rounded-lg p-1.5 text-muted hover:bg-fg/5 hover:text-fg active:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40" aria-label="닫기">
-          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
-      </div>
-      <div class="mb-7 hidden items-center gap-2 px-2 sm:flex">${WORDMARK}</div>
-      ${newButton(user)}
-      <nav class="space-y-6">
-        ${sidebarLinks(user, current)}
-      </nav>
-      <!-- 전역 통합 검색(2026-07-21): 사이드바 상시, **환경설정 아래**(2026-07-21 사용자 요청). suggestUrl=/search/suggest(드롭다운),
-           action=/search(엔터=전체 결과). data-global-search=단축키(⌘K/'/') 포커스 대상. popWide=좁은 사이드바에서 결과 안 잘리게.
-           popUp=하단 배치라 드롭다운을 **위로** 연다(아래로 열면 사이드바 overflow에 잘림). -->
-      <div class="mt-6">
-        ${searchBox({ action: "/search", suggestUrl: "/search/suggest", placeholder: "검색", label: "전역 검색", noButton: true, inputAttrs: "data-global-search", popWide: true, popUp: true })}
-      </div>
-      <div class="mt-8 hidden border-t border-border pt-4 text-xs text-muted sm:block">
-        <div class="mb-2 px-2">${who}</div>
-        ${user && (user.role === "chief" || user.real_role === "chief")
-          ? `${user.view_as ? `<div class="mb-2 px-2"><span class="badge badge-warning">보기 모드 — 실제 권한은 치프</span></div>` : ""}
-        <form method="post" action="/viewas" class="mb-2 px-2">
-          <label class="mb-1 block text-[11px] text-muted" for="viewas-select">보기 모드 <span class="opacity-70">· 화면만 전환(권한 불변)</span></label>
-          <select id="viewas-select" name="role" class="input py-1 text-xs" data-autosubmit>
-            <option value="chief" ${!user.view_as ? "selected" : ""}>치프 엔지니어</option>
-            <option value="owner" ${user.view_as === "owner" ? "selected" : ""}>대표</option>
-            <option value="staff" ${user.view_as === "staff" ? "selected" : ""}>스태프</option>
-          </select>
-        </form>`
-          : ""}
-        <!-- 테마(라이트/다크) 토글: 마크업만(아이콘+라벨). 토글 로직=app.js([data-theme-toggle]), 다크 분기=src.css. CSP-safe(인라인 onclick 없음).
-             ⚠️ 옛 팔레트 선택(특징색 스와치 5개)은 2026-07-30 폐지 — 테마는 하나(라이트/다크 축만 남음). -->
-        <button type="button" data-theme-toggle aria-label="테마 전환" class="mb-2 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 font-medium text-muted transition-colors hover:bg-fg/5 hover:text-fg active:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
-          <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" stroke="none"/></svg>
-          <span data-theme-label>테마</span>
-        </button>
-        <a href="/logout" class="px-2 text-primary hover:underline">로그아웃</a>
+  <div class="flex min-h-screen">
+    <!-- 왼쪽 메뉴(데스크톱 고정 / 모바일 드로어) -->
+    <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 hidden w-[17rem] shrink-0 border-r border-border bg-elevated sm:sticky sm:top-0 sm:block sm:h-screen sm:w-[15.5rem]">
+      <div class="flex h-full flex-col">
+        <div class="flex items-center justify-between px-5 pb-3 pt-4">
+          ${WORDMARK}
+          <button id="navDrawerClose" class="-mr-2 rounded-lg p-1.5 text-muted hover:text-fg active:bg-fg/10 sm:hidden" aria-label="닫기">
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="relative z-10 px-2">
+          ${newButton(user)}
+          <div class="side-search">${icon("search", "pointer-events-none absolute left-3 top-2 z-10 h-[18px] w-[18px]")}${searchBox({ action: "/search", suggestUrl: "/search/suggest", placeholder: "검색", label: "전역 검색", noButton: true, inputAttrs: "data-global-search", popWide: true })}</div>
+        </div>
+        <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+          <nav>${sidebarLinks(user, current)}</nav>
+          ${sidebarShortcuts()}
+        </div>
+        ${accountMenu(user, current)}
       </div>
     </aside>
-    <div id="backdrop" class="fixed inset-0 z-30 hidden bg-black/30 sm:hidden"></div>
+    <div id="backdrop" class="fixed inset-0 z-[35] hidden bg-black/30 sm:hidden"></div>
 
-    <main class="min-w-0 flex-1">
-      ${recent ? `<span data-recent-item="${esc(JSON.stringify(recent))}" hidden></span>` : ""}
-      ${wide ? body : `<div class="max-w-content">${body}</div>`}
-    </main>
+    <div class="min-w-0 flex-1">
+      <header class="sticky top-0 z-30 flex h-[3.125rem] items-center gap-2 border-b border-border bg-bg px-4 text-sm sm:px-6">
+        <button id="navToggle" class="-ml-2 rounded-lg p-2 active:bg-fg/10 sm:hidden" aria-label="메뉴" aria-expanded="false">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        </button>
+        ${crumb.html}
+        <a href="/search" class="-mr-2 ml-auto rounded-lg p-2 active:bg-fg/10 sm:hidden" aria-label="검색">${icon("search")}</a>
+      </header>
+      <main class="mx-auto w-full ${wide ? "max-w-wide" : "max-w-form"} px-4 py-6 sm:px-6">
+        ${recent ? `<span data-recent-item="${esc(JSON.stringify(recent))}" hidden></span>` : ""}
+        ${crumb.body}
+      </main>
+    </div>
   </div>
   <script src="/js/app.js?v=${ASSET_VERSION}" defer></script>
   `
@@ -387,10 +394,9 @@ function errorPage({ code = 500, title = "오류가 발생했습니다", message
 
 /** 페이지 헤더(세리프 제목 + 설명 + 우측 액션). 이모지 없이 깔끔하게. */
 function pageHeader({ title, desc = "", action = "", back = null }) {
-  // back={href,label}: 상세 페이지에서 목록으로 돌아가는 링크(제목 위).
+  // back={href,label}: 돌아가는 링크. layout이 상단 줄의 앞자리로 옮긴다(topCrumb).
   const backLink = back
-    ? `<a href="${esc(back.href)}" class="mb-3 inline-flex items-center gap-1.5 rounded text-base font-medium text-muted transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
-        <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>${esc(back.label || "목록")}</a>`
+    ? `<a href="${esc(back.href)}" data-page-back class="mb-3 inline-block text-sm text-muted hover:text-fg"><span>${esc(back.label || "목록")}</span></a>`
     : "";
   return `<div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
     <div>
@@ -428,7 +434,7 @@ function detailsChevron() {
 }
 
 /**
- * 디데이 pill(공용) — 날짜까지 남은 일수를 색 단계로 강조(프로젝트 목록·대시보드 동일 표기).
+ * 디데이 pill(공용) — 날짜까지 남은 일수를 색 단계로 강조(프로젝트 목록).
  * 오늘=오늘 / 미래=D-N / 과거=N일 지남. 3일 이내=빨강·2주 이내=주황·그 외=흐린 회색(옅은 보더 pill).
  * @param {string} dateYmd "YYYY-MM-DD". 값 없으면 빈 문자열.
  */
@@ -488,10 +494,10 @@ function tabBar({ tabs, activeKey, hrefFn }) {
         ? "border-b-2 border-primary font-semibold text-fg"
         : "border-b-2 border-transparent text-muted hover:border-border hover:text-fg";
       const ariaCurrent = active ? ' aria-current="page"' : "";
-      return `<a href="${esc(hrefFn(key))}" class="px-4 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${cls}"${ariaCurrent}>${esc(label)}</a>`;
+      return `<a href="${esc(hrefFn(key))}" class="shrink-0 whitespace-nowrap px-4 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${cls}"${ariaCurrent}>${esc(label)}</a>`;
     })
     .join("");
-  return `<div class="mb-6 flex gap-1 overflow-x-auto border-b border-border">${items}</div>`;
+  return `<div class="mb-6 flex gap-1 overflow-x-auto border-b border-border" data-tabbar>${items}</div>`;
 }
 
 /**
@@ -549,13 +555,13 @@ function filterChips({ chips, activeKey, hrefFn }) {
     .map(({ key, label }) => {
       const active = key === activeKey;
       const cls = active
-        ? "badge-primary"
-        : "badge-neutral hover:bg-primary/10 hover:text-primary transition-colors";
+        ? "bg-fg/10 font-medium text-fg"
+        : "text-muted hover:bg-fg/5 hover:text-fg";
       const ariaCurrent = active ? ' aria-current="true"' : "";
-      return `<a href="${esc(hrefFn(key))}" class="${cls} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"${ariaCurrent}>${esc(label)}</a>`;
+      return `<a href="${esc(hrefFn(key))}" class="whitespace-nowrap rounded-lg px-3 py-1.5 text-sm transition-colors ${cls} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"${ariaCurrent}>${esc(label)}</a>`;
     })
     .join("");
-  return `<div class="mb-4 flex flex-wrap gap-2">${items}</div>`;
+  return `<div class="mb-4 flex flex-wrap gap-1">${items}</div>`;
 }
 
 /**

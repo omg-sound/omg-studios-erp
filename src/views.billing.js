@@ -7,19 +7,22 @@
  */
 
 const { esc, formatKRW, pageHeader, explain, dateCombo, payerCombo, emptyState, tabBar, filterChips, detailsChevron } = require("./views");
+const { canInvoice } = require("./auth");
 const { clientOptions, contactOptions, payerDocMeta, peekInvoiceNumber } = require("./data");
 const { docNumberWithType } = require("./config");
 const { formatYmdShort, todayYmd } = require("./lib/date");
 
-/** 청구 메뉴 상단 탭(대기함 | 청구서) — 두 화면이 같은 메뉴의 두 얼굴이다. */
-function billingTabs(active, count) {
+/** '청구' 메뉴의 탭 — 외주 정산·매출은 볼 수 있는 사람(치프·대표)에게만. */
+const BILLING_TABS = { inbox: "/invoices/inbox", list: "/invoices", workers: "/workers", revenue: "/revenue" };
+function billingTabs(active, { user = null, count = null } = {}) {
   return tabBar({
     tabs: [
       { key: "inbox", label: `청구 대기${count != null ? ` ${count}` : ""}` },
       { key: "list", label: "청구서" },
+      ...(canInvoice(user) ? [{ key: "workers", label: "외주 정산" }, { key: "revenue", label: "매출" }] : []),
     ],
     activeKey: active,
-    hrefFn: (k) => (k === "inbox" ? "/invoices/inbox" : "/invoices"),
+    hrefFn: (k) => BILLING_TABS[k],
   });
 }
 
@@ -92,7 +95,7 @@ function postprodNoteHtml(postprod) {
     : "";
 }
 
-function inboxPage({ groups, count, postprod = [], filters = {}, ret = "/invoices/inbox" }) {
+function inboxPage({ groups, count, postprod = [], filters = {}, ret = "/invoices/inbox", user = null }) {
   // 프로젝트 묶음은 **기본 접힘**(2026-10-13 사용자 요청 '다 펼쳐져 있으니 정신없다') — 대기함의 일은 '어느 프로젝트를
   // 청구할지 고르기'라 첫 화면은 프로젝트 목록이고, 접힌 줄에 건수·가장 오래된 날짜를 싣는다(금액은 작성 화면에서 정하므로 없다).
   // [모두 선택]은 접힌 채로 된다(프로젝트 하나를 통째로 청구하는 게 가장 흔하다 — 접힌 묶음 안 체크도 그대로 제출된다).
@@ -133,8 +136,8 @@ function inboxPage({ groups, count, postprod = [], filters = {}, ret = "/invoice
       }).join("")
     : emptyState(filters.q || filters.from || filters.to || filters.pastOnly ? "조건에 맞는 미청구 항목이 없습니다." : "청구할 항목이 없습니다. 모두 청구했어요.", { card: true });
   return `
-    ${pageHeader({ title: "청구", desc: "청구할 세션·작업을 골라 청구서를 만듭니다. 여러 프로젝트를 한 청구서로 묶을 수 있습니다." })}
-    ${billingTabs("inbox", count)}
+    ${pageHeader({ title: "청구" })}
+    ${billingTabs("inbox", { user, count })}
     ${viewSwitch("project", filters)}
     ${inboxFilterForm(filters)}
     ${postprodNoteHtml(postprod)}
@@ -193,7 +196,7 @@ function draftCard({ title, titleNote = "", facts, warn = "", groups, payerId = 
  * 청구 대기함 — 청구처별 초안(개편 6단계, 첫 화면). 금액은 없다(작성 화면에서 정한다).
  * @param {{month, drafts, undecided, count, laterCount, postprod, filters, ret, prevMonth, nextMonth}} o listBillingDrafts 결과 + 화면 상태
  */
-function draftsPage({ month, drafts, undecided, count, laterCount = 0, postprod = [], filters = {}, ret = "/invoices/inbox", prevMonth, nextMonth = "" }) {
+function draftsPage({ month, drafts, undecided, count, laterCount = 0, postprod = [], filters = {}, ret = "/invoices/inbox", prevMonth, nextMonth = "", user = null }) {
   const label = `${Number(month.slice(0, 4))}년 ${Number(month.slice(5, 7))}월분`;
   const facts = (d, projectN) => [`${d.count}건`, projectN > 1 ? `프로젝트 ${projectN}개` : "", d.early ? `이전 달 ${d.early}건` : ""].filter(Boolean).join(" · ");
   const cards = drafts.map((d) => draftCard({
@@ -212,8 +215,8 @@ function draftsPage({ month, drafts, undecided, count, laterCount = 0, postprod 
     ? `<a href="${esc(inboxHref("payer", filters, m))}" class="btn-ghost btn-sm" aria-label="${text}" title="${text}">${sign}</a>`
     : `<span class="btn-ghost btn-sm opacity-30" aria-hidden="true">${sign}</span>`);
   return `
-    ${pageHeader({ title: "청구", desc: "그달 말일까지 청구하지 않은 일을 청구처별로 묶었습니다. 초안을 열어 금액을 적고 발행합니다." })}
-    ${billingTabs("inbox", count)}
+    ${pageHeader({ title: "청구" })}
+    ${billingTabs("inbox", { user, count })}
     ${viewSwitch("payer", filters)}
     <div class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
       <div class="flex items-center gap-1">${nav(prevMonth, "◀", "이전 달")}<span class="px-1 text-sm font-medium tabular">${label}</span>${nav(nextMonth, "▶", "다음 달")}</div>
@@ -311,8 +314,7 @@ function composePage({ lines, projects, values = {}, error = "", skipped = 0, mo
   const act = (t) => `/invoices/preview/${encodeURIComponent(t)}/${encodeURIComponent(docNumberWithType(base, t))}.pdf`;
   const freeTemplate = composeLine({ kind: "free" });
   return `
-    ${pageHeader({ title: "청구서 작성", desc: "내용과 금액을 직접 적습니다. 줄을 빼면 그 항목은 청구 대기함에 남습니다." })}
-    ${billingTabs("inbox")}
+    ${pageHeader({ title: "청구서 작성" })}
     ${error ? `<p class="mb-3 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">${esc(error)}</p>` : ""}
     ${skipped ? `<p class="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">이미 청구됐거나 청구할 수 없는 항목 ${skipped}건은 뺐습니다.</p>` : ""}
     <form method="post" action="/invoices" class="card space-y-4" data-compose-form${draftKey ? ` data-draft-key="${esc(draftKey)}"` : ""} data-ref-payer="${payerId || ""}">

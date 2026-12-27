@@ -132,7 +132,7 @@ function newPage({ type, project, title = "", values = {}, ret = "", dupRows = [
         { projectInfoHtml, projectSummary },
       );
   return `
-    ${pageHeader({ title: "새로 만들기", desc: "프로젝트 이름과 일정만 있으면 됩니다. 나머지는 ‘상세 정보’에서." })}
+    ${pageHeader({ title: "새로 만들기" })}
     ${tabs}
     ${sharedOpts}
     <form method="post" action="/new" class="card space-y-4" data-new-form ${type === "session" ? "data-session-form" : ""}>

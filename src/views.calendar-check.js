@@ -21,7 +21,7 @@ function timesLabel(key) {
   return `${day(d1)} ${t1}–${d1 === d2 ? "" : `${day(d2)} `}${t2}`;
 }
 
-/** 일정 화면·대시보드 위의 알림 줄. 0건이면 아무것도 그리지 않는다. */
+/** 일정·오늘 화면 위의 알림 줄. 0건이면 아무것도 그리지 않는다. */
 function calendarCheckBanner(count) {
   if (!count) return "";
   return `<a href="/sessions/calendar-check" data-calendar-check class="mb-4 flex items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/5 px-3 py-2 text-sm font-medium text-warning hover:bg-warning/10"><span>구글 캘린더와 다른 일정 ${count}건</span><span aria-hidden="true">→</span></a>`;

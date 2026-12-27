@@ -543,7 +543,7 @@ function attachBilling(rows) {
   return rows.map(withBilling);
 }
 
-/** 다가오는 세션(오늘 이후, 취소 제외) — 전역 일정/대시보드. */
+/** 다가오는 세션(오늘 이후, 취소 제외) — 일정·오늘 화면. */
 function upcomingSessions(_user, { limit = 50 } = {}) {
   return attachBilling(
     db()
