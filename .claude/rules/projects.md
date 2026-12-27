@@ -1,0 +1,46 @@
+---
+paths:
+  - "src/routes/{new,projects,dashboard,search}.routes.js"
+  - "src/views.{new,projects}.js"
+  - "src/data/{projects,project-write,tracks,dashboard,search}.js"
+  - "src/lib/task-order.js"
+---
+
+# 프로젝트 · 작업 · 빠른 생성 · 대시보드
+
+설계: `docs/redesign/01`·`02`·`05`. 화면 상세: `SCREENS.md`.
+
+## 빠른 생성 `/new`
+- 이름 + 일정만으로 세션·작업을 만든다. 새 이름이면 프로젝트를 **같은 트랜잭션**에서 만든다. 옛 `/projects/new`는 302.
+- 세션/작업을 **먼저 고른다**. 진입점 세 곳은 공용 `newMenu`(문구 `NEW_KINDS`), 단축키 `n` → `s`/`t`. 캘린더 `+`(`?date=`)만 바로 세션.
+- 🔒 같은 제목 프로젝트가 있으면 `project_new_confirmed=1` 없이는 아무것도 만들지 않는다(JS 패널 + 서버 안전망).
+- 🔒 기존 프로젝트 정보는 `project_info_touched=1`일 때만 고친다. 서버는 `PROJECT_INFO_KEYS`만 넘긴다(세션 메모가 프로젝트 메모로 새지 않게).
+- 기존 프로젝트를 고르면 `?project_id=`로 다시 불러온다(본문 칸은 쿼리로 유지).
+
+## 프로젝트 정보
+- 유형 구분·마감일은 없다. `project_type`·`due_date`는 읽지 않는 옛 컬럼.
+- 소속/레이블 입력칸은 없다. `resolveProjectParties`(`src/data/project-write.js`)가 **첫 아티스트의 현재 소속**에서 파생한다. 🔒 표시 이름과 `agency_id`는 같은 소속 하나에서 나온다(겸직이어도 병기하지 않는다).
+- 제작/운영은 직접 입력하고 개인도 된다(`production_party_id`). 저장 역할 값은 `제작사`, 화면 표기는 `companyRoleLabel`이 바꾼다.
+- 아티스트·고객측 담당자·디렉터는 다대다. 칩마다 `<id>`+`<name>` 쌍으로 제출하고 저장은 통째로 바꾼다.
+- 🔒 번호 없이 글자만 오면 `resolvePartyByDisplay`로 **기존 사람·회사를 먼저 찾고**, 없을 때만 새로 만든다. 동명이인이면 합치지 않는다.
+- 결제처는 여기서 정하지 않는다(청구 단계에서만). **제작/운영 = 결제자라고 가정하지 않는다.**
+- 삭제: 청구된 항목이 있으면 `PROJECT_HAS_INVOICED`, 지급한 항목이 있으면 `PAYOUT_LOCKED`.
+
+## 작업(`track_tasks`)
+- 곡은 별도 테이블이 아니라 작업의 `song_title` 글자다. 비면 프로젝트 이름으로 표시. 곡 묶음은 화면에서만(`listTaskGroupsForProject`, 정렬 `songOrderSql`).
+- 추가 칸은 **줄마다 작업 하나**(`createTasks`). 곡 이름 바꾸기 `renameSong`은 미청구 작업만.
+- 작업 폼에는 금액이 없다. `work_date`(선택)가 청구 라인 날짜가 된다. 저장은 명시 저장 버튼.
+- 담당 엔지니어 기본값은 로그인한 사람. **외주(`user_id` 없음)일 때만** 지급단가 `worker_rate` 칸을 보이고, 하우스면 0으로 저장한다. 목록에 없는 엔지니어를 보존할 때도 `data-external`을 함께 되살린다.
+- 작업은 등록하면 바로 청구 대상이다(완료 여부 없음).
+
+## 목록과 집계
+- 3탭은 서로 겹치지 않는다(`splitProjectTabs`): 진행 중(다가오는 세션 있음) / 청구 필요(없음 + 미청구) / 완료(없음 + 미청구 0). `is_completed = content_cnt > 0 AND upcoming_cnt = 0`, 오늘 세션은 다가오는 세션이다.
+- 🔒 미청구 수 `unbilled_cnt`는 완료 여부와 무관하고, 세션 조건은 청구 후보와 **같은 조건**이어야 한다. 갈리면 매출이 조용히 샌다. 회귀 `billing-radar.test.js`.
+- 🔒 '작업 없는 믹싱·마스터링 세션' 신호는 목록·청구 탭(`hasPostprodSessionNeedingBilling`)·대기함 알림이 같은 조건(`session_date <= 오늘`)을 쓴다.
+- 금액은 **청구된 것만** 더한다. 청구서 할인은 `invoiceDiscountByProject`로 뺀다.
+- 목록 요약은 묶음 조회(`listProjectSummaries`)로. 행마다 쿼리하지 않는다(`session-list-batch.test.js`).
+- **'내 프로젝트만'은 기본 켜짐, 대표만 기본 꺼짐.** 마지막 선택을 기억하지 않는다. 주소에는 **기본과 다른 상태만** 싣고 그 판단은 라우트의 `mineParam` 하나가 한다(탭·검색·더 보기·상세 복귀 모두). 내 것이 0건이면 전체 보기 버튼을 준다.
+
+## 대시보드
+- '청구 필요' 카드는 진행 중 프로젝트의 미청구도 보인다(목록 탭보다 넓다 — 의도). 링크에는 `&mine=0`.
+- '내 할 일' = 담당하는 다가오는 세션(`myTodo`). 대표에게는 계산서 발행·입금 확인 두 줄(`invoiceTodo`)이 붙고, 🔒 분류는 청구 목록 칩(`invoiceTaxTab`)과 같아야 한다.

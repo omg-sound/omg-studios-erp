@@ -2,7 +2,7 @@
 
 > **이 파일은 CLAUDE.md에서 분리된 스키마 참조다**(2026-07-31 — CLAUDE.md가 142.7k자로 불어 매 세션 비용이 커져서, **스키마를 만질 때만 필요한 컬럼 서술**을 옮겼다. `SCREENS.md`(화면 배치)·`HISTORY.md`(세션 이력)와 같은 성격).
 >
-> ⚠️ **옮기는 규칙은 SCREENS.md와 같다**: 🔒불변식·🚫폐기 결정·데이터 계약은 **CLAUDE.md에 남기고**, 여기엔 '무엇이 어떤 컬럼을 갖나'를 둔다. 아래 본문은 분리 시점의 **원문 그대로**이므로 불변식 서술이 함께 들어 있다 — 그건 중복이지 이전이 아니다. **스키마를 손보다 새 불변식을 찾으면 이 파일이 아니라 CLAUDE.md에 올린다.**
+> ⚠️ **옮기는 규칙은 SCREENS.md와 같다**: 🔒불변식·🚫폐기 결정·데이터 계약은 **CLAUDE.md에 남기고**, 여기엔 '무엇이 어떤 컬럼을 갖나'를 둔다. 아래 본문은 분리 시점의 **원문 그대로**이므로 불변식 서술이 함께 들어 있다 — 그건 중복이지 이전이 아니다. **스키마를 손보다 새 불변식을 찾으면 이 파일이 아니라 `.claude/rules/`의 해당 영역 파일(전 영역 공통이면 CLAUDE.md)에 올린다.** 어긋나면 그쪽이 맞다.
 
 - `rooms(name, bookable, is_external, sort_order, active, gcal_calendar_id?[이 룸 세션을 올릴 구글 캘린더 — NULL=스튜디오 캘린더])` — **스튜디오 룸 마스터**. `bookable`=예약 대상(Lounge 등은 0). 치프가 `/settings` 환경설정 탭에서 CRUD(**이름 수정 포함** — id 보존이 곧 기존 예약 보존). 삭제 시 `sessions.room_id` SET NULL. `parent_id`=**레거시**(2026-07-28 계층 폐지, 읽는 코드 0). 명칭 체계는 위 '세션 일정' 섹션 참조.
 - `users(email, role[owner|chief|staff], name, google_sub?, active, client_id?[레거시], password_hash?[레거시])` —

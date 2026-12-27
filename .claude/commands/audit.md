@@ -16,14 +16,14 @@ description: 종합 개선점 진단 — 8축 점검·파일:라인 근거·심�
 - 의도적 설계 — 무조건 지적 금지: better-sqlite3 **동기 API**(소규모 내부도구),
   CSP 인라인 스크립트 0(모든 JS는 app.js), DB CHECK 미사용(config.js 상수가 enum 진실원천),
   돈=정수(원)·날짜="YYYY-MM-DD".
-- 이미 처리된 것 재지적 금지: CLAUDE.md "빠진 함정"·HISTORY.md를 먼저 읽을 것
+- 이미 처리된 것 재지적 금지: CLAUDE.md "함정 번호표"·`.claude/rules/*.md`·HISTORY.md를 먼저 읽을 것
   (CSRF 기본거부·OAuth 논스·SSRF 차단·채번 원자화·세션 청구잠금 등은 이미 해결).
 - **의도적 경계(severity=by-design)**: 총계정원장·재고/발주·급여·멀티테넌트, 그리고 세무 심화
   (발행기한 추적·미수 에이징·기간 마감·대변전표)는 **범위 밖**이다 — 범용 ERP 기준으로 재서
   '치명'으로 올리지 말 것. CLAUDE.md '제품 정체성'을 먼저 읽는다.
 
 ## 작업 방식
-1. 레포 구조 파악: CLAUDE.md·WORKFLOW.md·package.json·src/ 전체.
+1. 레포 구조 파악: CLAUDE.md·.claude/rules/·WORKFLOW.md·package.json·src/ 전체.
 2. 아래 8개 축을 빠짐없이 점검(발견 없으면 "발견 없음" 명시).
 3. 모든 지적에 `파일경로:라인` 인용 필수. 인용 없는 지적 금지.
 4. 추측 금지. 확인 안 되면 "확인 필요". 없는 문제를 지어내지 말 것.

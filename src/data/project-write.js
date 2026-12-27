@@ -3,7 +3,7 @@
 /**
  * 프로젝트 쓰기(생성·수정) — 개편 1단계(2026-10-13)에서 routes/projects.routes.js에서 옮겨 왔다.
  * `/projects`(정보 탭)와 `/new`(빠른 생성)가 같은 당사자 해석·같은 INSERT/UPDATE를 쓰게 하려고.
- * 당사자 해석 규칙(resolveProjectParties)은 옮기기 전 그대로다 — 계약은 CLAUDE.md §프로젝트 '메타' 참조.
+ * 당사자 해석 규칙(resolveProjectParties)은 옮기기 전 그대로다 — 계약은 .claude/rules/projects.md 참조.
  *
  * 트랜잭션은 withTx — 바깥 트랜잭션(`/new`: 프로젝트 + 세션/작업) 안이면 그쪽이 커밋·롤백한다.
  */
