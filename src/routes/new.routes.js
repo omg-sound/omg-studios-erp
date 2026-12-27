@@ -148,12 +148,14 @@ router.post("/", requireEditor, asyncHandler(async (req, res) => {
     return sessionInputError(e, res, req.user); // 겹침·날짜 누락 등 세션 오류 화면(그 밖은 다시 던짐)
   }
 
+  // 입력 상자(오늘)에서 추가 — 무엇이 만들어졌는지 그 화면에서 보여 준다.
+  const made = ret === "/" ? `made=${type === "task" ? created.map((t) => `t${t.id}`).join(",") : `s${created.id}`}&` : "";
   const withParam = (path, kv) => path + (path.includes("?") ? "&" : "?") + kv;
   if (type === "task") {
-    return res.redirect(withParam(ret || `/projects/${projectId}?tab=tracks`, "flash=added"));
+    return res.redirect(withParam(ret || `/projects/${projectId}?tab=tracks`, `${made}flash=added`));
   }
   const cal = await syncSessionEvent(req.user, created); // 구글 캘린더 일정 생성(fail-safe) — 커밋 뒤
-  const flash = `flash=${calFlash(cal, "added")}`;
+  const flash = `${made}flash=${calFlash(cal, "added")}`;
   // 돌아갈 곳이 없거나 캘린더였으면 → 세션 날짜의 달 캘린더 + 방금 만든 세션 팝오버(?open=).
   // (캘린더에서 열었더라도 다른 달 일정을 만들었을 수 있다 — 그 달로 가야 방금 만든 게 보인다.)
   const toCalendar = !ret || (/^\/sessions(\?|$)/.test(ret) && !/view=list/.test(ret));

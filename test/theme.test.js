@@ -37,7 +37,8 @@ test("단일 테마: 액센트·정보색은 무채색(파랑 없음), danger는
 });
 
 test("요구사항1: 폰트·radius·shadow가 CSS 변수로 추출됨", () => {
-  assert.match(SRC_CSS, /--font-sans:\s*"Pretendard"/, "--font-sans 추출");
+  assert.match(SRC_CSS, /:root \{[\s\S]*?--font-sans: "Pretendard", sans-serif;/, "기본(윈도우·안드로이드) = Pretendard");
+  assert.match(SRC_CSS, /html\[data-apple\] \{\s*--font-sans: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;/, "애플 기기 = 기본 글꼴");
   // 값 자체는 톤 조정마다 바뀐다(2026-07-29 각지게, 2026-07-30 단일 테마) — 이 테스트가 잠그는 건
   // **변수로 추출돼 있고 컴포넌트가 참조한다**는 구조지 특정 수치가 아니다.
   assert.match(SRC_CSS, /--radius-card:\s*[\d.]+rem/, "--radius-card 정의");
@@ -95,4 +96,19 @@ test("구글 폰트 링크 제거(단일 테마로 세리프·Inter가 미사용
   assert.ok(!/fonts\.googleapis\.com\/css2/.test(VIEWS), "구글 폰트 스타일시트 링크 없음");
   assert.match(VIEWS, /pretendard-dynamic-subset\.min\.css/, "Pretendard는 유지");
   assert.match(SRC_CSS, /--font-display:\s*var\(--font-sans\)/, "제목 글꼴 = sans");
+});
+
+test("기기 글꼴 표시: 맥·아이폰·아이패드만 data-apple, 윈도우·안드로이드는 Pretendard 그대로", () => {
+  const init = fs.readFileSync(path.join(__dirname, "..", "public", "js", "theme-init.js"), "utf8");
+  const marked = (platform) => {
+    const attrs = {};
+    new Function("navigator", "document", "window", "localStorage", init)(
+      { platform },
+      { documentElement: { setAttribute: (k, v) => { attrs[k] = v; } }, cookie: "" },
+      { matchMedia: () => ({ matches: false }) },
+      { getItem: () => null },
+    );
+    return "data-apple" in attrs;
+  };
+  assert.deepEqual(["MacIntel", "iPhone", "iPad", "Win32", "Linux armv8l", ""].map(marked), [true, true, true, false, false, false]);
 });

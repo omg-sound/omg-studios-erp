@@ -18,3 +18,6 @@
     } catch (e) {}
   } catch (e) {}
 })();
+
+// 맥·아이폰·아이패드는 기기 기본 글꼴, 그 밖은 Pretendard(src.css html[data-apple]).
+if (/Mac|iPhone|iPad/.test(navigator.platform || "")) document.documentElement.setAttribute("data-apple", "");

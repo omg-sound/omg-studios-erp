@@ -5,7 +5,7 @@
  * 설명 문구·숫자 카드·이중 테두리를 두지 않는다 — 줄 하나가 할 일 하나이고, 누르면 처리하는 화면이다.
  */
 
-const { esc, pageHeader, formatKRW, newMenu } = require("./views");
+const { esc, pageHeader, formatKRW } = require("./views");
 const { formatYmdShort, todayYmd } = require("./lib/date");
 
 const WD = ["일", "월", "화", "수", "목", "금", "토"];
@@ -61,9 +61,31 @@ function todoBlock(t) {
       </div>`;
 }
 
-function todayPage({ sessions, todos, banner = "", canCreate = false }) {
+/** 방금 추가한 것 한 줄 — 이번 주 밖의 일정은 아래 목록에 없으므로 여기서 확인하고 연다. */
+function madeLine(m) {
+  if (!m) return "";
   return `
-    ${pageHeader({ title: dayLabel(todayYmd()), action: canCreate ? `<div class="sm:hidden">${newMenu({ ret: "/" })}</div>` : "" })}
+    <a href="${esc(m.href)}" class="row-link mt-2 flex flex-wrap items-baseline gap-x-3 rounded-lg px-3 py-2 text-sm" data-made>
+      <span class="text-success" aria-hidden="true">✓</span>
+      <span class="font-medium">${esc(m.title)}</span>
+      <span class="text-muted">${esc(m.detail)}</span>
+    </a>`;
+}
+
+/** 추가한 세션·작업 → 확인 줄 내용. */
+function madeSession(s, projectTitle, roomName) {
+  const time = s.all_day ? (s.end_date ? `~ ${dayLabel(s.end_date)} 종일` : "종일") : [s.start_time, s.end_time].filter(Boolean).join("–");
+  return { href: `/projects/${s.project_id}?tab=sessions&open=${s.id}`, title: projectTitle, detail: [`${dayLabel(s.session_date)} ${time}`.trim(), s.session_type, roomName].filter(Boolean).join(" · ") };
+}
+function madeTasks(tasks, projectTitle, typeLabel) {
+  const songs = tasks.map((t) => t.song_title).filter(Boolean);
+  return { href: `/projects/${tasks[0].project_id}?tab=tracks`, title: projectTitle, detail: [typeLabel, songs.join(", ")].filter(Boolean).join(" · ") };
+}
+
+function todayPage({ sessions, todos, banner = "", composer = "", made = null }) {
+  return `
+    ${pageHeader({ title: dayLabel(todayYmd()) })}
+    ${composer ? `<div class="mb-8">${composer}${madeLine(made)}</div>` : ""}
     ${banner}
     ${scheduleSection(sessions)}
     <section class="mt-8">
@@ -72,4 +94,4 @@ function todayPage({ sessions, todos, banner = "", canCreate = false }) {
     </section>`;
 }
 
-module.exports = { todayPage };
+module.exports = { todayPage, madeSession, madeTasks };

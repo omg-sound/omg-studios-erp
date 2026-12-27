@@ -94,6 +94,6 @@ test("🔒 계산서·입금·외주 지급은 치프·대표에게만", async (
   assert.deepEqual(keys(USERS.chief), ["bill", "postprod", "tax", "collect", "payout"]);
   assert.deepEqual(keys(USERS.owner), keys(USERS.chief));
   assert.deepEqual(keys(USERS.staff), ["bill", "postprod"]);
-  const html = await get("/", "staff");
+  const html = (await get("/", "staff")).replace(/<form[^>]*data-composer[\s\S]*?<\/form>/, ""); // 입력 상자의 외주 지급단가 칸은 전원이 적는다
   assert.doesNotMatch(html, /₩|계산서 발행|입금 확인|외주 지급/);
 });

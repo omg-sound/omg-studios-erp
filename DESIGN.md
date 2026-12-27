@@ -41,7 +41,7 @@ colors-dark:                # 🔒 media(prefers-color-scheme)와 html[data-them
   chart-profit: "#F0EFEA"
 
 typography:
-  sans: 'Pretendard, "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif'
+  sans: '맥·아이폰(html[data-apple]) = 기기 기본 글꼴 / 그 밖 = Pretendard'
   weight: "본문 400, 라벨·강조 500, 제목(.font-display) 600."
 
 radius:
@@ -86,7 +86,7 @@ frame:
 
 ## Typography
 
-- **한 벌의 산세리프(Pretendard)** 가 본문·UI·제목 전부. 한글 렌더가 핵심이라 Pretendard 우선, Helvetica/Arial/system-ui 폴백.
+- **맥·아이폰은 기기 기본 글꼴, 윈도우·안드로이드는 Pretendard**(2026-12-27 사용자 결정). 본문·UI·제목이 모두 같은 글꼴이다. `theme-init.js`가 기기를 구분해 `data-apple`을 붙인다. PDF 글꼴은 따로다.
 - **세리프는 폐지**(2026-07-30) — `.font-display`도 sans에 굵기 700·자간 -0.01em으로 제목 신호를 준다. 구글 폰트 링크(Inter·Source Serif 4)도 함께 제거했다(렌더 차단 요청 감소).
 - 금액·시간 등 자리 맞춤이 필요한 숫자는 `.tabular`(tabular-nums).
 - 한글은 CJK 기본 줄바꿈이 글자 사이 아무데서나 끊어 단어를 찌그러뜨린다 → 줄바꿈되는 텍스트 청크에 **`break-keep`(word-break:keep-all)** 을 붙여 공백에서만 접히게 한다.

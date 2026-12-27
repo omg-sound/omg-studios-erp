@@ -444,7 +444,8 @@ function sortCellValue(cell) {
   }
   function todayLocal() { var t = new Date(); return ymdOf(t.getFullYear(), t.getMonth() + 1, t.getDate()); }
   // 자유 타이핑 → YYYY-MM-DD(파싱 실패 = null → 표시를 원래 값으로 되돌림). 기준 연도 = 현재 값의 연도.
-  function parseDateText(text, baseYmd) {
+  // anchor(예약 날짜 칸만): 연도 없이 쳤는데 anchor보다 반년 넘게 앞선 날이면 다음 해로 읽는다(12월에 "1/15" = 내년 1월).
+  function parseDateText(text, baseYmd, anchor) {
     var s = String(text || "").trim();
     if (!s) return "";
     if (s === "오늘") return todayLocal();
@@ -464,6 +465,9 @@ function sortCellValue(cell) {
       else return null;
     }
     if (!(m >= 1 && m <= 12) || !(d >= 1 && d <= 31)) return null;
+    var noYear = nums.length === 2 || (nums.length === 1 && nums[0].length >= 3 && nums[0].length <= 4);
+    var from = noYear && ymdParts(anchor);
+    if (from) y = from[0] + (new Date(from[0], from[1] - 1, from[2]) - new Date(from[0], m - 1, d) > 183 * 86400000 ? 1 : 0);
     var out = ymdOf(y, m, d);
     return ymdParts(out) && +out.slice(5, 7) === m ? out : null; // 2월 31일 등(롤오버) 거부
   }
@@ -475,6 +479,7 @@ function sortCellValue(cell) {
     var inp = wrap.querySelector("[data-date-input]");
     var pop = wrap.querySelector("[data-date-pop]");
     if (!hid || !inp || !pop) return;
+    var anchor = hid.hasAttribute("data-session-date") ? hid.value || todayLocal() : ""; // 예약 날짜의 연도 기준 = 화면을 열었을 때 값(새 예약은 오늘)
     var view = ymdParts(hid.value) || ymdParts(todayLocal()); // 팝오버가 보고 있는 달
     var cursor = hid.value || todayLocal(); // 키보드 이동 커서
 
@@ -521,14 +526,14 @@ function sortCellValue(cell) {
     inp.addEventListener("focus", function () { inp.select(); open(); });
     inp.addEventListener("click", open);
     inp.addEventListener("blur", function () {
-      setTimeout(function () { commit(parseDateText(inp.value, hid.value)); }, 120); // 클릭 선택이 먼저 처리되게
+      setTimeout(function () { commit(parseDateText(inp.value, hid.value, anchor)); }, 120); // 클릭 선택이 먼저 처리되게
     });
     // blur의 120ms 지연 커밋은 폼 제출과 경합한다(타이핑 직후 저장을 누르면 옛 hidden 값으로 POST).
     // 제출 직전(capture) 동기 flush — change는 안 쏜다(제출이므로 미리보기 리스너 불필요, autosubmit 재귀도 방지).
     // required(세션 날짜)는 hidden이라 브라우저가 검증하지 않으므로 여기서 빈 값을 막는다(옛 native date의 필수 검증 복원).
     var ownForm = inp.form || wrap.closest("form");
     if (ownForm) ownForm.addEventListener("submit", function (e) {
-      var v = parseDateText(inp.value, hid.value);
+      var v = parseDateText(inp.value, hid.value, anchor);
       if (v != null && v !== hid.value) hid.value = v;
       if (hid.hasAttribute("required") && !hid.value) {
         e.preventDefault();
@@ -537,7 +542,7 @@ function sortCellValue(cell) {
       }
     }, true);
     inp.addEventListener("input", function () {
-      var v = parseDateText(inp.value, hid.value);
+      var v = parseDateText(inp.value, hid.value, anchor);
       if (v) { cursor = v; view = ymdParts(v); render(); } // 타이핑에 맞춰 달력이 따라감(확정은 Enter·blur)
     });
     inp.addEventListener("keydown", function (e) {
@@ -552,7 +557,7 @@ function sortCellValue(cell) {
         render();
         return;
       }
-      if (e.key === "Enter") { e.preventDefault(); commit(parseDateText(inp.value, hid.value) || cursor); inp.blur(); }
+      if (e.key === "Enter") { e.preventDefault(); commit(parseDateText(inp.value, hid.value, anchor) || cursor); inp.blur(); }
       else if (e.key === "Escape") { close(); sync(); }
     });
     pop.addEventListener("mousedown", function (e) { e.preventDefault(); }); // 클릭 전 blur 방지(시간 콤보와 동일)
@@ -928,7 +933,7 @@ function sortCellValue(cell) {
   // ⚠️ override는 서버의 같은 룸 검사를 통째로 끄므로, 이 확인창이 뜨는 조건은 서버가 실제로 막는 조건과
   //    정확히 같아야 한다(거짓 경고에 길들여지면 진짜 이중 예약을 눌러서 통과시킨다 — 2026-07-23 평가).
   form.addEventListener("submit", function (e) {
-    if (!overrideField) return;
+    if (!overrideField || overrideField.matches(":disabled")) return; // 입력 상자에서 작업을 고른 상태
     var hit = (allDay && allDay.checked) ? null : overlapDetected();
     if (hit) {
       if (!window.confirm("이미 예약이 있습니다 — " + (hit.label || "같은 룸 일정") + "\n\n그래도 등록할까요?")) {
@@ -965,7 +970,7 @@ function sortCellValue(cell) {
       var url = new URL(window.location.href);
       // flash(키형) + notice/notice_warn(자유 문구형: 동기화 결과 등) 모두 URL에서 제거(새로고침 시 배너 잔존 방지).
       var changed = false;
-      ["flash", "notice", "notice_warn"].forEach(function (k) {
+      ["flash", "notice", "notice_warn", "made"].forEach(function (k) {
         if (url.searchParams.has(k)) { url.searchParams.delete(k); changed = true; }
       });
       if (changed) window.history.replaceState(null, "", url.pathname + url.search + url.hash);
@@ -3453,7 +3458,33 @@ document.addEventListener("click", function (e) {
     var pop = pick.querySelector("[data-suggest-pop]");
     var hint = form.querySelector("[data-project-dup-hint]");
     var items = [], hi = -1, timer = null;
-    var go = function (id) {
+    // 입력 상자(data-pick-inline): 다시 불러오지 않고 그 자리에서 고른 프로젝트로 바꾼다.
+    var inline = pick.hasAttribute("data-pick-inline");
+    var picked = pick.querySelector("[data-picked-id]");
+    var setPicked = function (it) {
+      picked.value = it ? it.id : "";
+      input.disabled = !!it;
+      input.style.display = it ? "none" : "";
+      pick.querySelector("[data-picked]").style.display = it ? "flex" : "none";
+      pick.querySelector("[data-picked-title]").textContent = it ? it.label : "";
+      pick.querySelector("[data-picked-sub]").textContent = it ? it.sub || "" : "";
+      var panel = form.querySelector("[data-dup-panel]");
+      if (panel) { panel.hidden = true; panel.innerHTML = ""; panel.className = ""; }
+      hide();
+      form.dispatchEvent(new CustomEvent("project-picked"));
+    };
+    if (inline) {
+      setTimeout(function () { setPicked(null); }, 0);
+      pick.querySelector("[data-picked-clear]").addEventListener("click", function () { setPicked(null); input.focus(); input.select(); });
+    }
+    var go = function (it) {
+      if (inline) {
+        setPicked(it);
+        var next = form.querySelector("fieldset[data-composer-kind]:not([disabled]) [data-start-input], fieldset[data-composer-kind]:not([disabled]) [data-composer-songs]");
+        if (next) next.focus();
+        return;
+      }
+      var id = it.id;
       var base = pick.getAttribute("data-pick-base") || "/new?type=session";
       var q = carryQuery();
       window.location.assign(base + "&project_id=" + encodeURIComponent(id) + (q ? "&" + q : ""));
@@ -3497,13 +3528,13 @@ document.addEventListener("click", function (e) {
       var open = !pop.classList.contains("hidden");
       if (e.key === "ArrowDown" && open) { e.preventDefault(); setHi(hi + 1); }
       else if (e.key === "ArrowUp" && open) { e.preventDefault(); setHi(hi - 1); }
-      else if (e.key === "Enter" && open && hi >= 0) { e.preventDefault(); go(items[hi].id); }
+      else if (e.key === "Enter" && open && hi >= 0) { e.preventDefault(); go(items[hi]); }
       else if (e.key === "Escape") hide();
     });
     pop.addEventListener("mousedown", function (e) { e.preventDefault(); }); // 클릭 전 blur로 닫히지 않게
     pop.addEventListener("click", function (e) {
       var b = e.target.closest && e.target.closest("button[data-i]");
-      if (b && items[+b.getAttribute("data-i")]) go(items[+b.getAttribute("data-i")].id);
+      if (b && items[+b.getAttribute("data-i")]) go(items[+b.getAttribute("data-i")]);
     });
     if (clean(input.value)) checkMatch(); // 서버가 되돌린 폼(값 보존)이면 바로 조회
   }
@@ -3539,7 +3570,7 @@ document.addEventListener("click", function (e) {
 
   form.addEventListener("submit", function (e) {
     if (touched) touched.value = initial != null && snapshot() !== initial ? "1" : "0";
-    if (!pick) return; // 기존 프로젝트가 정해진 폼
+    if (!pick || pick.querySelector("[data-project-input]").disabled) return; // 기존 프로젝트가 정해진 폼
     var by = e.submitter && e.submitter.getAttribute("name");
     if (by === "project_id" || by === "project_new_confirmed") return; // 패널에서 고른 제출
     var t = clean(pick.querySelector("[data-project-input]").value);
@@ -3549,10 +3580,42 @@ document.addEventListener("click", function (e) {
     var panel = form.querySelector("[data-dup-panel]");
     if (!panel) return;
     panel.innerHTML = dupPanelHtml(rows);
-    panel.className = "rounded-lg border border-warning/40 bg-warning/5 p-3";
+    panel.className = (form.hasAttribute("data-composer") ? "mt-3 " : "") + "rounded-lg border border-warning/40 bg-warning/5 p-3";
     panel.hidden = false;
     if (panel.scrollIntoView) panel.scrollIntoView({ block: "center", behavior: "smooth" });
   });
+})();
+
+// 입력 상자([data-composer]): 세션/작업 전환, 기존 프로젝트면 아티스트·제작 칸 숨김, 종일이면 종료 날짜, 곡명 Enter = 추가.
+(function () {
+  "use strict";
+  var form = document.querySelector("[data-composer]");
+  if (!form) return;
+  var title = form.querySelector("[data-project-input]");
+  var fresh = form.querySelector("[data-composer-new]");
+  var allDay = form.querySelector("[data-all-day]");
+  var endWrap = form.querySelector("[data-composer-end]");
+  var songs = form.querySelector("[data-composer-songs]");
+  function sync() {
+    var kind = form.querySelector('input[name="kind"]:checked').value;
+    Array.prototype.forEach.call(form.querySelectorAll("[data-composer-kind]"), function (f) {
+      var on = f.getAttribute("data-composer-kind") === kind;
+      f.disabled = !on; f.hidden = !on;
+    });
+    fresh.hidden = fresh.disabled = title.disabled; // 기존 프로젝트를 고르면 그 프로젝트 정보는 건드리지 않는다
+    endWrap.hidden = !allDay.checked;
+    form.querySelector("[data-duration-label]").hidden = allDay.checked;
+  }
+  form.addEventListener("change", sync);
+  form.addEventListener("project-picked", sync);
+  function grow() { songs.rows = Math.min(8, songs.value.split("\n").length); }
+  songs.addEventListener("input", grow);
+  songs.addEventListener("keydown", function (e) {
+    if (e.isComposing || e.keyCode === 229) return; // 한글 조합 중(함정 #18)
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(form.querySelector("[data-composer-submit]")); }
+  });
+  window.addEventListener("pageshow", sync); // 뒤로 가기로 돌아오면 브라우저가 고른 값을 되살린다
+  sync(); grow();
 })();
 
 // 청구 대기함(개편 3단계, 2026-10-13): 선택 개수 표시 + 프로젝트별 '모두 선택' + 아무것도 안 고르고 제출 막기.

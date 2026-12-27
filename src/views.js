@@ -258,12 +258,7 @@ const WORDMARK = `<span class="font-display text-[17px] font-semibold text-fg">O
 const FAVICON = `<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%231A1A19'/%3E%3Ctext x='16' y='21' fill='%23fff' font-family='Helvetica,Arial,sans-serif' font-size='12' font-weight='700' letter-spacing='-.5' text-anchor='middle'%3EERP%3C/text%3E%3C/svg%3E" />`;
 
 const FONT_LINKS = `<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <!-- ⚠️ 구글 폰트(Inter + Source Serif 4) 링크 제거(2026-07-30 단일 테마 전환). 렌더를 막는 서드파티 요청인데
-       **한 글자도 안 쓰이고 있었다**: 본문 스택은 Pretendard가 맨 앞이라 Inter까지 내려가지 않고, 세리프는
-       옛 Claude 팔레트의 제목 전용이었는데 팔레트가 폐지되며 --font-display가 sans가 됐다.
-       (같은 이유로 Noto Serif KR은 2026-07-20에 먼저 빠졌다 — 그 CSS의 93%였다.)
-       세리프 톤을 되살릴 땐 이 링크와 src.css의 --font-serif를 함께 되돌려야 한다. -->
-  <!-- Pretendard: 본문·제목 한글·라틴 담당. CSP style-src(cdn.jsdelivr.net) 허용은 server.js에서 처리. -->
+  <!-- Pretendard: 윈도우·안드로이드용(맥·아이폰은 기본 글꼴이라 글꼴 파일을 받지 않는다). CSP 허용은 server.js. -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@1.3.9/dist/web/static/pretendard-dynamic-subset.min.css" />`;
 
 /**

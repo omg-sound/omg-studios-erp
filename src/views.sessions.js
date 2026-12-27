@@ -22,7 +22,7 @@ function resolveRooms(rooms) {
  * 목록은 예약 대상만이지만, **이미 그 세션에 잡혀 있는 장소는 예약 대상이 아니어도 살려 둔다** —
  * 안 그러면 그 세션을 편집·저장하는 순간 장소가 조용히 '미지정'으로 바뀐다(담당자 select의 '(목록에 없음)'과 같은 이유).
  */
-function roomSelect(rooms, currentId) {
+function roomSelect(rooms, currentId, { cls = "input mt-1 block py-1.5 text-sm", label = "" } = {}) {
   const cur = currentId == null || currentId === "" ? "" : String(currentId);
   const auto = cur === "" && rooms.length ? String(rooms[0].id) : cur; // 신규 예약은 첫 장소 기본
   const opts = [];
@@ -36,7 +36,7 @@ function roomSelect(rooms, currentId) {
   }
   opts.push(`<option value="" data-external="0" ${auto === "" ? "selected" : ""}>장소 미지정</option>`); // 맨 아래
   // mt-1 block: 호출부가 label.label-sm(mb-0)로 감싸므로(스크린리더 연결) 라벨 텍스트와의 간격을 여기서 만든다.
-  return `<select class="input mt-1 block py-1.5 text-sm" name="room_id">${opts.join("")}</select>`;
+  return `<select class="${cls}" name="room_id"${label ? ` aria-label="${esc(label)}"` : ""}>${opts.join("")}</select>`;
 }
 
 /**
@@ -76,11 +76,11 @@ function managerOptionsById(managers, selectedId) {
  * 리포트 '레이아웃이 찌그러진다' — 좁은 우측 사이드 칼럼[~220px]에 select+금액칸+X버튼 셋을 한 줄에 넣으니
  * 이름이 "김오…"로 잘리고 금액칸도 비좁았음). selectedId 없으면 빈 선택(추가 행).
  */
-function engineerRow(managers, selectedId, rate) {
+function engineerRow(managers, selectedId, rate, { compact = false } = {}) {
   const external = selectedId != null && managers.some((m) => Number(m.id) === Number(selectedId) && !m.user_id);
-  return `<div class="mt-1.5" data-engineer-row>
+  return `<div class="${compact ? "" : "mt-1.5"}" data-engineer-row>
       <div class="flex items-center gap-1.5">
-        <select class="input min-w-0 flex-1 py-1.5 text-sm" name="engineer_ids">${managerOptionsById(managers, selectedId)}</select>
+        <select class="input min-w-0 flex-1 py-1.5 text-sm" name="engineer_ids" aria-label="담당 엔지니어">${managerOptionsById(managers, selectedId)}</select>
         <button type="button" class="btn-ghost btn-xs shrink-0" data-engineer-remove aria-label="담당 엔지니어 제거">✕</button>
       </div>
       <div class="relative mt-1 ${external ? "" : "hidden"}" data-engineer-rate>
@@ -96,6 +96,36 @@ function timeLabel(s) {
   if (s.start_time && s.end_time) return `${esc(s.start_time)}–${esc(s.end_time)}`;
   if (s.start_time) return esc(s.start_time);
   return "시간 미정";
+}
+
+/**
+ * 시간 칸 = 타이핑 + 30분 단위 목록(app.js [data-time-combo]). 보이는 입력은 name 없음(함정 #19), 제출은 hidden.
+ */
+function timeBox(name, val, ph, extra = "") {
+  return `<div class="relative" data-time-combo>
+      <input type="hidden" name="${name}" value="${esc(val || "")}" data-time-hidden />
+      <input class="input w-[5.5rem] py-1.5 text-center text-sm tabular" type="text" inputmode="numeric" value="${esc(val || "")}" placeholder="${ph}" maxlength="5" autocomplete="off" ${extra} />
+      <!-- 30분 단위 시간 목록은 app.js가 초기화 시 생성(48개 × 폼당 2박스가 서버 HTML을 불리던 것 — 2026-07-09 스케일 점검) -->
+      <!-- tabindex="-1" 필수: 이 목록은 스크롤 컨테이너인데 옵션 버튼이 전부 tabindex=-1이라
+           크롬이 '포커스 가능한 스크롤러'로 보고 Tab 대상으로 삼는다(함정 #30). -->
+      <div class="absolute left-0 z-30 mt-1 hidden max-h-56 w-24 overflow-auto rounded-lg border border-border bg-surface py-1 shadow-lg" tabindex="-1" data-time-pop role="listbox"></div>
+    </div>`;
+}
+
+/** 외부 장소를 골랐을 때만 보이는 주소 칸(app.js가 장소 옵션의 data-external로 여닫는다). */
+function externalPlaceField(s, roomList, { label = true } = {}) {
+  return `
+       <div class="mt-2" data-external-loc ${s.room_id && roomList.some((r) => Number(r.id) === Number(s.room_id) && r.is_external) ? "" : "hidden"}>
+         ${label ? `<label class="label-sm">장소 주소 <span class="font-normal text-muted text-xs">(외부 장소 — 구글 지도용 주소${config && config.placesApiKey ? " · 타이핑하면 제안" : ""})</span></label>` : ""}
+         <div class="relative" ${config && config.placesApiKey ? 'data-place-suggest data-place-url="/sessions/place-suggest"' : ""}>
+           <input class="input py-1.5 text-sm" name="location" value="${esc(s.location || "")}" placeholder="예: 서울시 강남구 … / 장소명" autocomplete="off" data-place-input />
+           <!-- 캘린더 제목 뒤에 붙일 짧은 장소('잠실실내체육관'·'튀르키예 이스탄불', 2026-08-03).
+                제안에서 고를 때만 app.js가 채우고, 주소를 손으로 고치면 비운다 — 화면의 주소와 제목이 서로
+                다른 곳을 가리키면 안 된다(사람은 제목만 보고 움직인다). -->
+           <input type="hidden" name="location_label" value="${esc(s.location_label || "")}" data-place-label />
+           <div class="absolute left-0 right-0 z-30 mt-1 hidden max-h-64 overflow-auto rounded-lg border border-border bg-surface py-1 shadow-lg" data-place-pop role="listbox"></div>
+         </div>
+       </div>`;
 }
 
 /** 소요시간 버튼([1Pro][2Pro][직접입력]) — 종료는 서버에서 시작+길이로 계산. */
@@ -156,17 +186,7 @@ function sessionBookingFields(s, managers, rooms, defaultBooker = "", pmName = "
          <div><label class="label-sm mb-0">세션 종류<select class="input mt-1 block py-1.5 text-sm" name="session_type" data-rec-types="${esc(RENTAL_SESSION_TYPES.join(","))}">${SESSION_TYPES.map((t) => `<option value="${esc(t)}" ${t === s.session_type ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label></div>
          <div><label class="label-sm mb-0">장소${roomSelect(roomList, s.room_id)}</label></div>
        </div>
-       <div class="mt-2" data-external-loc ${s.room_id && roomList.some((r) => Number(r.id) === Number(s.room_id) && r.is_external) ? "" : "hidden"}>
-         <label class="label-sm">장소 주소 <span class="font-normal text-muted text-xs">(외부 장소 — 구글 지도용 주소${config && config.placesApiKey ? " · 타이핑하면 제안" : ""})</span></label>
-         <div class="relative" ${config && config.placesApiKey ? 'data-place-suggest data-place-url="/sessions/place-suggest"' : ""}>
-           <input class="input py-1.5 text-sm" name="location" value="${esc(s.location || "")}" placeholder="예: 서울시 강남구 … / 장소명" autocomplete="off" data-place-input />
-           <!-- 캘린더 제목 뒤에 붙일 짧은 장소('잠실실내체육관'·'튀르키예 이스탄불', 2026-08-03).
-                제안에서 고를 때만 app.js가 채우고, 주소를 손으로 고치면 비운다 — 화면의 주소와 제목이 서로
-                다른 곳을 가리키면 안 된다(사람은 제목만 보고 움직인다). -->
-           <input type="hidden" name="location_label" value="${esc(s.location_label || "")}" data-place-label />
-           <div class="absolute left-0 right-0 z-30 mt-1 hidden max-h-64 overflow-auto rounded-lg border border-border bg-surface py-1 shadow-lg" data-place-pop role="listbox"></div>
-         </div>
-       </div>`;
+       ${externalPlaceField(s, roomList)}`;
   // 담당 디렉터 — 콤마로 여러 명(2026-07-05, 아티스트 콤보와 동일 UX·옛 행 복제(+추가/✕) 폐지):
   // personCombo(multi) 하나 — 마지막 콤마 뒤 조각으로 검색, 선택·간이등록은 이어붙임, 제출=director_name 콤마 텍스트(라벨 포함).
   // 서버 resolveDirectorIds가 콤마 split 후 이름별 해석(resolvePersonByName 라벨 안전망 — '박수한 대표님 (워터멜론)'도 그 사람으로).
@@ -183,16 +203,6 @@ function sessionBookingFields(s, managers, rooms, defaultBooker = "", pmName = "
   // 시간 입력 = 구글 캘린더식(2026-07-04 그리드 폐지): [날짜][시작]–[종료][종료날짜(자동)] 타이핑 + 종일 + 소요 슬라이더.
   // 시작/종료는 콜론 자동 삽입(1400→14:00, app.js). 종료·슬라이더는 양방향 동기(종료 입력→소요 재계산, 소요 변경→종료 갱신).
   // 종료 날짜는 저장 필드가 아니라 자동 표시(자정 넘김이면 +1일 — 스키마는 session_date 하나, 야간 세션은 end<start로 표현).
-  // 시간 박스 = 타이핑 + 30분 단위 드롭다운(00:00~23:30, 구글식 — 포커스 시 전체선택·목록, app.js [data-time-combo]).
-  // 보이는 입력은 name 없음(Chrome 과거값 제안·자동완성 원천 차단 — 함정 #19 패턴), 제출은 hidden(data-time-hidden, app.js 동기화).
-  const timeBox = (name, val, ph, extra = "") => `<div class="relative" data-time-combo>
-        <input type="hidden" name="${name}" value="${esc(val || "")}" data-time-hidden />
-        <input class="input w-[5.5rem] py-1.5 text-center text-sm tabular" type="text" inputmode="numeric" value="${esc(val || "")}" placeholder="${ph}" maxlength="5" autocomplete="off" ${extra} />
-        <!-- 30분 단위 시간 목록은 app.js가 초기화 시 생성(48개 × 폼당 2박스가 서버 HTML을 불리던 것 — 2026-07-09 스케일 점검) -->
-        <!-- tabindex="-1" 필수: 이 목록은 스크롤 컨테이너인데 옵션 버튼이 전부 tabindex=-1이라
-             크롬이 '포커스 가능한 스크롤러'로 보고 Tab 대상으로 삼는다(함정 #30). -->
-        <div class="absolute left-0 z-30 mt-1 hidden max-h-56 w-24 overflow-auto rounded-lg border border-border bg-surface py-1 shadow-lg" tabindex="-1" data-time-pop role="listbox"></div>
-      </div>`;
   const endDateInit = (() => {
     const d = s.session_date || todayYmd();
     if (s.all_day && s.end_date && s.end_date > d) return s.end_date; // 종일 다일 일정: 저장된 종료 날짜 복원
@@ -633,4 +643,4 @@ function sessionCardModal(s, { canEdit = false } = {}) {
     </div>`;
 }
 
-module.exports = { sessionProjectCard, sessionsSection, monthCalendar, sessionBookingFields, sessionCardModal, bookerOptions }; // sessionRow·sessionCreateForm은 내부 전용. sessionBookingFields는 UI 상호작용 테스트(test/ui-interactions)가 세션 폼을 단독 마운트하는 용도로만 노출.
+module.exports = { timeBox, roomSelect, externalPlaceField, engineerRow, sessionProjectCard, sessionsSection, monthCalendar, sessionBookingFields, sessionCardModal, bookerOptions }; // sessionRow·sessionCreateForm은 내부 전용. sessionBookingFields는 UI 상호작용 테스트(test/ui-interactions)가 세션 폼을 단독 마운트하는 용도로만 노출.

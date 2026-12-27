@@ -26,13 +26,20 @@
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
 
   /* 폰트·모서리 토큰 — 컴포넌트(.card/.btn/.input/.badge)가 이 변수만 참조한다. */
-  --font-sans: "Pretendard", "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
+  --font-sans: "Pretendard", sans-serif; /* 윈도우·안드로이드. 애플 기기는 아래 html[data-apple] */
   --font-serif: var(--font-sans); /* Tailwind font-serif 호환용 별칭 */
   --font-display: var(--font-sans);
   --radius-btn: 0.5625rem;
   --radius-input: 0.625rem;
   --radius-card: 0.75rem;
   --radius-badge: 0.375rem;
+}
+
+/* 맥·아이폰 = 기기 기본 글꼴(theme-init.js가 표시). 글꼴 순서만으로 가르지 않는다 — 크롬은 BlinkMacSystemFont를
+   system-ui로 읽어 윈도우에서 맑은 고딕이 될 수 있고, 빼면 맥 크롬의 영문·숫자가 다른 글꼴이 된다. */
+html[data-apple] {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
+  --font-display: var(--font-sans);
 }
 
 /* 다크 토큰. data-theme 미지정 시에만 OS를 추종(html[data-theme] 있으면 강제 모드가 이긴다).
@@ -193,6 +200,56 @@
     background-position: right 0.6rem center;
     background-size: 1em 1em;
     padding-right: 2rem;
+  }
+  /* 입력 상자(views.composer.js) — 칸마다 테두리를 두지 않고 상자 하나에 테두리를 준다. 콤보 안의 등록 모달은 보통 칸 그대로. */
+  .composer {
+    @apply rounded-2xl border bg-surface p-3 transition-colors focus-within:border-primary sm:p-4;
+    border-color: rgb(var(--color-border-strong));
+    box-shadow: 0 2px 10px rgb(0 0 0 / 0.05);
+  }
+  .composer-title {
+    @apply w-full border-0 bg-transparent px-1 py-1 text-base text-fg outline-none placeholder:text-muted;
+  }
+  .composer-row {
+    @apply mt-2 flex flex-wrap items-center gap-2;
+  }
+  .composer-top {
+    align-items: flex-start; /* 외주 단가 칸이 엔지니어 아래로 열려도 윗줄을 맞춘다 */
+  }
+  .composer-grow > * {
+    flex: 1 1 14rem;
+    min-width: 0;
+  }
+  .composer .input:not([role="dialog"] *) {
+    @apply bg-elevated focus:border-primary;
+    border-color: transparent;
+  }
+  .composer-row > select.input,
+  .composer [data-engineer-row] select.input {
+    width: auto;
+    max-width: 100%;
+  }
+  .composer [data-engineer-row]:only-child [data-engineer-remove] {
+    display: none;
+  }
+  /* 둘 중 하나 고르기(세션/작업) */
+  .seg {
+    @apply inline-flex rounded-lg bg-elevated p-0.5 text-sm;
+  }
+  .seg label {
+    @apply cursor-pointer;
+  }
+  .seg input {
+    @apply sr-only;
+  }
+  .seg span {
+    @apply block rounded-md px-3 py-1 text-muted;
+  }
+  .seg input:checked + span {
+    @apply bg-surface font-medium text-fg shadow-sm;
+  }
+  .seg input:focus-visible + span {
+    @apply ring-2 ring-primary/40;
   }
   .label {
     @apply mb-1 block text-sm font-medium text-fg/90;

@@ -1,7 +1,7 @@
 ---
 paths:
   - "src/routes/{new,projects,dashboard,search}.routes.js"
-  - "src/views.{new,projects,today}.js"
+  - "src/views.{new,projects,today,composer}.js"
   - "src/data/{projects,project-write,tracks,dashboard,search}.js"
   - "src/lib/task-order.js"
 ---
@@ -16,6 +16,13 @@ paths:
 - 🔒 같은 제목 프로젝트가 있으면 `project_new_confirmed=1` 없이는 아무것도 만들지 않는다(JS 패널 + 서버 안전망).
 - 🔒 기존 프로젝트 정보는 `project_info_touched=1`일 때만 고친다. 서버는 `PROJECT_INFO_KEYS`만 넘긴다(세션 메모가 프로젝트 메모로 새지 않게).
 - 기존 프로젝트를 고르면 `?project_id=`로 다시 불러온다(본문 칸은 쿼리로 유지).
+
+### 입력 상자(`views.composer.js`)
+- 저장은 `POST /new` 하나다. 같은 이름 확인·겹침·프로젝트 자동 생성을 상자에 따로 만들지 않는다. JS가 못 막은 경우는 서버가 `/new` 화면으로 되돌린다.
+- 세션·작업 칸은 fieldset 둘이고 고르지 않은 쪽은 `disabled`(제출·겹침 확인 모두 제외). 새 칸은 반드시 둘 중 한쪽이나 공통 자리에 넣는다.
+- 기존 프로젝트를 고르면 아티스트·제작 칸을 끈다. 프로젝트 정보는 상자에서 고치지 않는다(`project_info_touched` 없음).
+- `추가`는 `[data-composer-submit]`으로 찾는다. 콤보의 등록 창 안에도 `.btn-primary`가 있다.
+- `return=/`이면 `?made=s12`·`?made=t3,t4`로 돌아와 방금 추가한 것을 보인다(이번 주 밖 일정은 목록에 없다).
 
 ## 프로젝트 정보
 - 유형 구분·마감일은 없다. `project_type`·`due_date`는 읽지 않는 옛 컬럼.
@@ -42,7 +49,7 @@ paths:
 - **'내 프로젝트만'은 기본 켜짐, 대표만 기본 꺼짐.** 마지막 선택을 기억하지 않는다. 주소에는 **기본과 다른 상태만** 싣고 그 판단은 라우트의 `mineParam` 하나가 한다(탭·검색·더 보기·상세 복귀 모두). 내 것이 0건이면 전체 보기 버튼을 준다.
 
 ## 오늘(`/`, 첫 화면)
-- 일정(오늘부터 7일)과 처리할 일만 있다. 현황 숫자 카드·설명 문구를 다시 넣지 않는다.
+- 맨 위 입력 상자(`views.composer.js`), 일정(오늘부터 7일), 처리할 일만 있다. 현황 숫자 카드·설명 문구를 다시 넣지 않는다.
 - 🔒 줄의 건수 = 눌러서 도착한 화면의 건수. 따로 세지 않고 도착 화면의 함수를 쓴다(`listBillingDrafts`·`invoiceTaxTab`·`workerPayoutSummary`). 회귀 `my-todo.test.js`.
 - 계산서 발행·입금 확인·외주 지급은 치프·대표에게만(`canInvoice`). 연체·독촉 표시는 넣지 않는다.
 - '담당 없음'은 대관을 빼고 센다(엔지니어가 없는 것이 정상).
