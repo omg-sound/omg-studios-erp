@@ -35,10 +35,8 @@ test("bulkUpdateTaskTypes: 갱신 + sort_order 보존(updateTaskType의 100 리�
   db().prepare("UPDATE task_types SET sort_order=770 WHERE id=?").run(t1.id); // 사용자가 ↑↓로 잡아둔 순서 가정
   D.bulkUpdateTaskTypes({
     [`label_${t1.id}`]: "벌크작업1-개명",
-    // is_quick 미전송 = 해제
   });
   const after = db().prepare("SELECT * FROM task_types WHERE id=?").get(t1.id);
   assert.equal(after.label, "벌크작업1-개명");
-  assert.equal(after.is_quick, 0, "미전송 체크박스 = 0");
   assert.equal(after.sort_order, 770, "sort_order 보존 — 미전송 시 100 리셋되면 안 됨");
 });

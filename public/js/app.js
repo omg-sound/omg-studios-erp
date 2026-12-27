@@ -1431,7 +1431,7 @@ function sortCellValue(cell) {
 // (작업 폼은 이제 [data-dirty-form] — engineer_id+worker-rate가 있는 폼만 처리하고 나머지는 가드로 무시.)
 (function () {
   "use strict";
-  var forms = document.querySelectorAll("[data-dirty-form], [data-new-form], [data-worker-rate-form]"); // /new 작업 상세·작업 추가 폼도 같은 토글(개편 1·2단계)
+  var forms = document.querySelectorAll("[data-dirty-form], [data-new-form]"); // /new 작업 상세·작업 추가 폼도 같은 토글(개편 1·2단계)
   Array.prototype.forEach.call(forms, function (form) {
     var sel = form.querySelector('select[name="engineer_id"]');
     var wrap = form.querySelector("[data-worker-rate]");
@@ -2813,13 +2813,15 @@ function announceParty(detail) { if (detail && detail.id && detail.name) documen
   });
 })();
 
-// 저장·처리 후 그 행으로 복귀(?open=ID): 청구 탭은 인보이스(inv-), 세션 탭은 세션 행(sess-).
+// 저장·처리 후 그 행으로 복귀(?open=ID): 청구 목록은 인보이스(inv-), 프로젝트는 세션(sess-)·작업(task-, ?expand=) 줄.
 // 세션은 저장하면 서버가 목록을 다시 그려 페이지 맨 위로 튀었다(2026-08-03 사용자 요청 — 저장만 하고 그 자리에).
 (function () {
   "use strict";
-  var m = (location.search || "").match(/[?&]open=(\d+)/);
-  if (!m) return;
-  var el = document.getElementById("inv-" + m[1]) || document.getElementById("sess-" + m[1]);
+  var q = location.search || "";
+  var m = q.match(/[?&]open=(\d+)/), t = q.match(/[?&]expand=(\d+)/), tab = q.match(/[?&]tab=(tracks|deliverables)\b/);
+  var el = m ? document.getElementById("inv-" + m[1]) || document.getElementById("sess-" + m[1])
+    : t ? document.getElementById("task-" + t[1])
+    : tab && !/[?&]flash=added/.test(q) ? document.getElementById(tab[1] === "tracks" ? "tasks" : tab[1]) : null;
   if (!el || !el.scrollIntoView) return;
   // 레이아웃 안정(폰트·이미지 로드) 후 중앙 정렬 스크롤.
   setTimeout(function () { el.scrollIntoView({ block: "center" }); }, 60);
@@ -3593,8 +3595,6 @@ document.addEventListener("click", function (e) {
   if (!form) return;
   var title = form.querySelector("[data-project-input]");
   var fresh = form.querySelector("[data-composer-new]");
-  var allDay = form.querySelector("[data-all-day]");
-  var endWrap = form.querySelector("[data-composer-end]");
   var songs = form.querySelector("[data-composer-songs]");
   function sync() {
     var kind = form.querySelector('input[name="kind"]:checked').value;
@@ -3602,9 +3602,7 @@ document.addEventListener("click", function (e) {
       var on = f.getAttribute("data-composer-kind") === kind;
       f.disabled = !on; f.hidden = !on;
     });
-    fresh.hidden = fresh.disabled = title.disabled; // 기존 프로젝트를 고르면 그 프로젝트 정보는 건드리지 않는다
-    endWrap.hidden = !allDay.checked;
-    form.querySelector("[data-duration-label]").hidden = allDay.checked;
+    if (fresh) fresh.hidden = fresh.disabled = title.disabled; // 기존 프로젝트를 고르면 그 프로젝트 정보는 건드리지 않는다
   }
   form.addEventListener("change", sync);
   form.addEventListener("project-picked", sync);
@@ -3616,6 +3614,51 @@ document.addEventListener("click", function (e) {
   });
   window.addEventListener("pageshow", sync); // 뒤로 가기로 돌아오면 브라우저가 고른 값을 되살린다
   sync(); grow();
+})();
+
+// 종일이면 종료 날짜를 보이고 소요 시간을 숨긴다 — 입력 상자와 프로젝트의 세션 수정 칸(views.composer.js sessionFieldset).
+(function () {
+  "use strict";
+  function sync(form) {
+    var end = form && form.querySelector("[data-composer-end]");
+    if (!end) return;
+    var on = form.querySelector("[data-all-day]").checked;
+    end.hidden = !on;
+    form.querySelector("[data-duration-label]").hidden = on;
+  }
+  function all() { Array.prototype.forEach.call(document.querySelectorAll("[data-session-form]"), sync); }
+  document.addEventListener("change", function (e) { if (e.target.matches && e.target.matches("[data-all-day]")) sync(e.target.form); });
+  window.addEventListener("pageshow", all);
+  all();
+})();
+
+// 프로젝트 한 장: 줄을 골라 청구서 만들기(안 고르면 지난 미청구 전부 = data-all), 곡 이름을 고칠 때만 '같은 곡 함께'.
+(function () {
+  "use strict";
+  document.addEventListener("input", function (e) {
+    if (!e.target.matches || !e.target.matches("[data-song-title]")) return;
+    var all = e.target.form.querySelector("[data-song-all]");
+    if (all) all.style.display = e.target.value.trim() === e.target.defaultValue ? "none" : "flex";
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-song-all]"), function (el) { el.hidden = false; el.style.display = "none"; });
+
+  var form = document.querySelector("[data-bill-form]");
+  if (!form) return;
+  var due = form.getAttribute("data-all").split(",").filter(Boolean);
+  function picked() { return Array.prototype.filter.call(document.querySelectorAll("[data-sheet-item]"), function (b) { return b.checked; }).length; }
+  function refresh() {
+    var n = picked();
+    form.querySelector("[data-bill-count]").textContent = n ? n + "건 선택" : "미청구 " + due.length + "건";
+    form.style.display = n || due.length ? "" : "none";
+  }
+  document.addEventListener("change", function (e) { if (e.target.matches && e.target.matches("[data-sheet-item]")) refresh(); });
+  form.addEventListener("submit", function (e) {
+    if (picked()) return;
+    e.preventDefault();
+    window.location.assign(form.getAttribute("action") + "?" + due.map(function (k) { return "items=" + k; }).join("&") + "&return=" + encodeURIComponent(form.elements["return"].value));
+  });
+  window.addEventListener("pageshow", refresh);
+  refresh();
 })();
 
 // 청구 대기함(개편 3단계, 2026-10-13): 선택 개수 표시 + 프로젝트별 '모두 선택' + 아무것도 안 고르고 제출 막기.

@@ -12,7 +12,6 @@ const assert = require("node:assert");
 const { db, init } = require("../src/db");
 init();
 const D = require("../src/data");
-const { tracksSection } = require("../src/views.projects");
 
 const CHIEF = { id: 1, role: "chief", email: "chief@omg.test" };
 const d = db();
@@ -29,7 +28,7 @@ test("createTasks: 곡명 줄마다 작업 하나(빈 줄·중복 제외), 없�
   assert.equal(D.createTasks(CHIEF, 987654, { task_type: "Mixing", song_title: "x" }), null, "없는 프로젝트");
 });
 
-test("곡 묶음: 같은 곡명끼리 첫 등장 순서로 묶고, 곡명 없는 작업은 프로젝트 이름으로 표시", () => {
+test("곡 묶음: 같은 곡명끼리 첫 등장 순서로 묶고, 곡명 없는 작업의 묶음 이름은 프로젝트 이름", () => {
   const pid = Number(d.prepare("INSERT INTO projects (title, project_type, rate) VALUES ('묶음앨범', 'session', 0)").run().lastInsertRowid);
   D.createTask(CHIEF, pid, { task_type: "Mixing", song_title: "B곡" });
   D.createTask(CHIEF, pid, { task_type: "Mixing", song_title: "A곡" });
@@ -37,9 +36,6 @@ test("곡 묶음: 같은 곡명끼리 첫 등장 순서로 묶고, 곡명 없는
   D.createTask(CHIEF, pid, { task_type: "Mixing" });
   const { groups } = D.listTaskGroupsForProject(CHIEF, pid);
   assert.deepEqual(groups.map((g) => [g.title, g.tasks.length]), [["B곡", 2], ["A곡", 1], ["묶음앨범", 1]]);
-  const html = tracksSection({ project: { id: pid, title: "묶음앨범" }, groups, isAdmin: true, managers: [] });
-  assert.match(html, /묶음앨범<span[^>]*>\(곡명 없음\)/, "곡명 없는 묶음 표시");
-  assert.match(html, /name="song_title" value="B곡"/, "빠른 추가가 그 곡명으로 작업을 만든다");
 });
 
 test("곡 이름 바꾸기: 미청구 작업만 바뀌고 청구된 작업 수를 알려준다", () => {

@@ -129,7 +129,7 @@ function inboxPage({ groups, count, postprod = [], filters = {}, ret = "/invoice
               </span>
             </summary>
             <div class="border-t border-border px-4 pb-2">
-              <div class="flex justify-end pt-2"><a href="/projects/${p.id}?tab=invoice" class="text-xs text-muted hover:text-primary">프로젝트 청구 탭 ↗</a></div>
+              <div class="flex justify-end pt-2"><a href="/projects/${p.id}?tab=invoice" class="text-xs text-muted hover:text-primary">프로젝트 ↗</a></div>
               <div class="divide-y divide-border">${g.items.map((it) => inboxRow(it, ret)).join("")}</div>
             </div>
           </details>`;
@@ -301,9 +301,10 @@ function composeLine(l, ref) {
  * @param {{lines:Array, projects:Array, values?:object, error?:string, skipped?:number}} o
  *   lines = [{kind, id, label|description, date, amount, future}] (자유 줄은 kind='free')
  *   month = 초안의 달('YYYY-MM', 초안에서 열었을 때만) — 자동 저장 키·기본 제목·발행 뒤 '다음 초안'에 쓴다
+ *   ret = 프로젝트에서 열었으면 그 화면 — 취소하면 돌아가고 발행 뒤 뒤로 링크가 된다
  *   refs = lastAmounts 결과(참고 금액, 청구처를 알 때만)
  */
-function composePage({ lines, projects, values = {}, error = "", skipped = 0, month = "", refs = {} }) {
+function composePage({ lines, projects, values = {}, error = "", skipped = 0, month = "", refs = {}, ret = "" }) {
   const payerId = Number(values.client_id) || Number(values.payer_contact_id) || null;
   // 초안은 항목이 하루 사이에도 늘 수 있어 '항목 조합'이 아니라 '달 + 누구'로 저장한다. 청구처를 모르면 프로젝트로.
   const draftKey = month ? `${month}:${values.draft_who || (payerId ? `payer${payerId}` : `project${projects.map((p) => p.id).sort((a, b) => a - b).join("-")}`)}` : "";
@@ -319,6 +320,7 @@ function composePage({ lines, projects, values = {}, error = "", skipped = 0, mo
     ${skipped ? `<p class="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">이미 청구됐거나 청구할 수 없는 항목 ${skipped}건은 뺐습니다.</p>` : ""}
     <form method="post" action="/invoices" class="card space-y-4" data-compose-form${draftKey ? ` data-draft-key="${esc(draftKey)}"` : ""} data-ref-payer="${payerId || ""}">
       ${month ? `<input type="hidden" name="month" value="${esc(month)}" /><input type="hidden" name="draft_who" value="${esc(draftKey.slice(8))}" />` : ""}
+      ${ret ? `<input type="hidden" name="return" value="${esc(ret)}" />` : ""}
       <button type="submit" disabled hidden aria-hidden="true"></button><!-- 엔터=암묵 제출이 첫 버튼(미리보기)을 열지 않게 -->
       <input type="hidden" name="confirm_zero_amount" value="0" data-compose-zero />
       <div>
@@ -380,34 +382,11 @@ function composePage({ lines, projects, values = {}, error = "", skipped = 0, mo
         <div class="flex items-center gap-2">
           <span class="text-xs text-muted" data-compose-saved aria-live="polite"></span>
           <button type="button" class="btn-ghost btn-xs hidden" data-compose-reset>처음부터 다시</button>
-          <a href="/invoices/inbox?view=${month ? `payer&month=${esc(month)}` : "project"}" class="btn-ghost">취소</a>
+          <a href="${ret ? esc(ret) : `/invoices/inbox?view=${month ? `payer&month=${esc(month)}` : "project"}`}" class="btn-ghost">취소</a>
           <button class="btn-primary" type="submit" data-compose-submit>청구서 발행 <span data-inv-doc>(계산서 발행)</span></button>
         </div>
       </div>
     </form>`;
-}
-
-/**
- * 프로젝트 '청구' 탭의 미청구 요약(개편 3단계 — 청구서는 대기함에서만 만든다: 경로가 둘이면 규칙이 갈린다).
- * 항목 목록 + [이 프로젝트 항목으로 청구서 만들기](대기함을 이 프로젝트로 걸러 연다).
- */
-function projectBillingSummary({ project, items = [], postprod = false }) {
-  if (project.internal_support) return `<div class="rounded-lg border border-border bg-bg px-3 py-3 text-sm text-muted">내부 지원 프로젝트 — 청구 대상이 아닙니다.</div>`;
-  const live = items.filter((i) => !i.waived);
-  const note = postprod ? `<p class="mt-2 text-xs text-warning">믹싱·마스터링 세션이 있지만 작업이 없습니다 — 작업 탭에서 작업을 만들어야 청구할 수 있습니다.</p>` : "";
-  if (!live.length) return `<div class="rounded-lg border border-border bg-bg px-3 py-3 text-center text-sm text-muted">청구할 세션·작업이 없습니다.</div>${note}`;
-  const rows = live.slice(0, 8).map((i) => `<li class="flex items-center justify-between gap-2"><span class="min-w-0 truncate">${esc(i.label)}${i.future ? ` <span class="text-xs text-warning">일정 전</span>` : ""}</span></li>`).join("");
-  const more = live.length > 8 ? `<li class="text-xs text-muted">외 ${live.length - 8}건</li>` : "";
-  return `
-    <div class="rounded-lg border border-border bg-bg p-3">
-      <div class="mb-2 flex items-center justify-between gap-2">
-        <h3 class="text-sm font-semibold">미청구 ${live.length}건</h3>
-        <a href="/invoices/inbox?project=${project.id}" class="btn-primary btn-sm">이 프로젝트 항목으로 청구서 만들기</a>
-      </div>
-      <ul class="space-y-1 text-sm">${rows}${more}</ul>
-      ${note}
-      <p class="mt-2 text-xs text-muted">여러 프로젝트를 한 청구서로 묶으려면 <a href="/invoices/inbox" class="text-primary hover:underline">청구 대기함</a>에서 고르세요.</p>
-    </div>`;
 }
 
 /**
@@ -428,4 +407,4 @@ function invoicePreviewErrorPage(user, message) {
   return layout({ title: "문서를 만들 수 없습니다", user, body });
 }
 
-module.exports = { inboxPage, draftsPage, nextDraftBanner, composePage, billingTabs, projectBillingSummary, invoicePreviewErrorPage };
+module.exports = { inboxPage, draftsPage, nextDraftBanner, composePage, billingTabs, invoicePreviewErrorPage };

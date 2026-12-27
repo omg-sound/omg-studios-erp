@@ -2,14 +2,14 @@
 
 /** 청구(인보이스) 렌더 — 목록 행/배지/프로젝트 상세 섹션. */
 
-const { INVOICE_STATUS_BADGE, DOC_TYPES, docNumberWithType } = require("./config");
-const { esc, formatKRW, emptyState, detailsChevron, copyable, personLabel } = require("./views");
-const { balanceOf, invoiceIsSettled } = require("./data");
+const { INVOICE_STATUS_BADGE } = require("./config");
+const { esc, formatKRW, copyable, personLabel } = require("./views");
+const { balanceOf } = require("./data");
 const { formatYmdShort } = require("./lib/date"); // todayYmd·ddayLabel 미사용(입금일·마감일 개념 제거, 2026-07-05)
 
 /**
  * 청구처(클라이언트) 정보 카드 — 대표자·사업자등록번호(첨부 사업자등록증 링크)·주소·담당자 연락처.
- * 청구 상세/프로젝트 청구 탭에서 청구처 정보를 바로 확인. hasBizFile=true면 사업자번호를 클릭해 등록증 열람.
+ * 청구 상세에서 청구처 정보를 바로 확인. hasBizFile=true면 사업자번호를 클릭해 등록증 열람.
  */
 function payerInfoCard(client, contacts = [], hasBizFile = false, { compact = false, footer = "", returnTo = "" } = {}) {
   if (!client || !client.id) return "";
@@ -137,117 +137,10 @@ function invoicePayerLabel(inv) {
   return payerName(inv) || String(inv.title || "청구처 미지정");
 }
 
-/**
- * 펼침 본문(프로젝트 청구 탭 인라인): 금액 내역·청구 항목·관리자 폼(상태/입금/수정/삭제)·PDF·전체화면 링크.
- * 모든 변경 폼은 returnTo(프로젝트 청구 탭)로 복귀해 프로젝트를 벗어나지 않는다.
- * @param {object} inv 인보이스(+ paid_amount, tax_amount, discount_amount, status …)
- * @param {object} opts items=청구 항목, isAdmin=청구권자(폼 노출), returnTo=복귀 경로(open 포함)
- */
-// (입금 이력·수동 입금 UI는 2026-07-05 폐기 — 분납 없는 워크플로: 입금 처리는 [입금완료] 토글 하나.
-//  payments 인프라(addPayment·deletePayment 등)는 토글의 자동 완납·되돌리기가 사용하므로 데이터 레이어에 잔존.)
-
-function invoiceExpandBody(inv, { items = [], isAdmin = false, returnTo = "", inList = false } = {}) {
-  const pdfTypes = DOC_TYPES; // 3종 모두 상태 무관 발행(미발행 초안도 견적서·내역서·거래명세서)
-  const ret = esc(returnTo);
-
-  const cell = (label, value) =>
-    `<div class="flex items-center justify-between gap-2"><dt class="text-muted">${esc(label)}</dt><dd class="tabular font-medium">${value}</dd></div>`;
-
-  // 재배치(2026-07-05 사용자 요청): 발행일 → 청구 항목 → 총액·(할인)·VAT 순. 마감일·입금액·미수금·납입상태 개념 삭제.
-  const issuedLine = `
-    <dl class="grid grid-cols-1 gap-y-1.5">
-      ${cell("발행일", inv.issued_date ? esc(formatYmdShort(inv.issued_date)) : '<span class="text-muted">미정</span>')}
-    </dl>`;
-
-  // 금액 블록 = 영수증식 우측 정렬 스택(2026-07-05 사용자 요청 — 'VAT 오른쪽 정렬, 줄바꿔서 총액'): (할인) → VAT → 총액(마지막·강조).
-  // (입금액·미수금·납입상태 줄은 제거 — 분납 없는 워크플로: 배지(발행/입금완료)가 입금 상태를 대체. 미수는 합계(목록 상단·대시보드)만.)
-  const amountGrid = `
-    <div class="flex flex-col items-end gap-1 border-t border-border pt-2">
-      ${inv.discount_amount ? `<div class="text-muted">할인 <span class="tabular ml-2 font-medium text-success">-${formatKRW(inv.discount_amount)}</span></div>` : ""}
-      ${inv.tax_amount ? `<div class="text-muted">VAT <span class="tabular ml-2 font-medium text-fg">${formatKRW(inv.tax_amount)}</span></div>` : ""}
-      <div class="text-muted">총액 <span class="tabular ml-2 text-base font-semibold text-fg">${formatKRW(inv.amount)}</span></div>
-    </div>`;
-
-  const itemList = items.length
-    ? `<div class="border-t border-border pt-2">
-         <div class="mb-1 text-xs text-muted">청구 항목</div>
-         ${items
-           .map(
-             (it) => `
-           <div class="flex items-start justify-between gap-3 py-1">
-             <div class="min-w-0"><span class="font-medium">${esc(it.description)}</span><span class="ml-1 text-xs text-muted">${esc(String(it.quantity))} × ${formatKRW(it.unit_price)}</span></div>
-             <div class="shrink-0 tabular font-semibold">${formatKRW(it.amount)}</div>
-           </div>`
-           )
-           .join("")}
-       </div>`
-    : "";
-
-  // 프로젝트 청구 탭엔 청구 처리 컨트롤을 두지 않는다 — 선택 항목으로 청구 생성이 곧 청구서 발행이라 상태 컨트롤 불필요(사용자 요청).
-  // 여기선 보기·삭제만. 청구서 발행·계산서·현금영수증·입금 처리는 전부 청구 메뉴에서.
-  // 확정 진행된 건(계산서 발행·입금 있음)은 무엇이 함께 사라지는지 확인창에 그대로 적는다 — 일반 문구로는
-  // '입금 이력까지 CASCADE로 삭제'라는 비가역 결과가 드러나지 않는다(2026-07-23 평가 지적).
-  const settled = invoiceIsSettled(inv);
-  const delConfirm = settled
-    ? `이 청구를 삭제할까요? 총액 ${formatKRW(inv.amount)}${Number(inv.paid_amount) > 0 ? ` · 입금 ${formatKRW(inv.paid_amount)}` : ""}${inv.tax_status && inv.tax_status !== "계산서 미발행" ? ` · ${inv.tax_status}` : ""} 건입니다. 입금 이력도 함께 삭제되며 되돌릴 수 없습니다.`
-    : "이 청구를 삭제할까요? 발행한 청구는 수정 대신 삭제 후 다시 발행합니다.";
-  const adminControls = isAdmin
-    ? `<div class="space-y-2 border-t border-border pt-2">
-         <div class="flex flex-wrap items-center gap-2">
-           <form method="post" action="/invoices/${inv.id}/delete" data-confirm="${esc(delConfirm)}">
-             <input type="hidden" name="return" value="${ret}" />
-             <button class="btn-ghost btn-sm text-danger">삭제</button>
-           </form>
-           ${inList ? `<span class="text-xs text-muted">수정은 삭제 후 재발행.</span>` : `<span class="text-xs text-muted">청구서 발행·계산서·입금 처리는 <a href="/invoices?tab=todo" class="text-primary hover:underline">청구 메뉴</a>에서 합니다. 수정은 삭제 후 재발행.</span>`}
-         </div>
-       </div>`
-    : "";
-
-  const pdfAndFull = `
-    <div class="flex flex-wrap items-center gap-1.5 border-t border-border pt-2">
-      <span class="text-xs text-muted">PDF</span>
-      ${pdfTypes
-        .map((t) => `<a href="/invoices/${inv.id}/statement/${encodeURIComponent(docNumberWithType(inv.invoice_number, t) || t)}.pdf?type=${encodeURIComponent(t)}" class="btn-ghost btn-sm" target="_blank" rel="noopener">${esc(t)}</a>`)
-        .join("")}
-      <a href="/invoices/${inv.id}" class="ml-auto text-xs text-muted hover:text-fg hover:underline">전체 화면으로 ↗</a>
-    </div>`;
-
-  const payer = inv.payerCard || ""; // 라우트가 첨부한 청구처 정보 카드(compact)
-  // 순서(2026-07-05 사용자 요청): 청구처 → 발행일 → 청구 항목 → 총액·(할인)·VAT → PDF → 삭제.
-  return `<div class="mt-1 space-y-3 rounded-lg bg-elevated p-3 text-sm">${payer}${issuedLine}${itemList}${amountGrid}${pdfAndFull}${adminControls}</div>`;
-}
-
 /** 청구서 표시 청구처명 = 본명 (활동명): 발행 시점 스냅샷(payer_snapshot) 우선, 없으면(레거시) 실시간 client_name(SQL이 이미 병기). 아티스트 현금영수증 명의(본명) 오해 방지(2026-07-05). */
 function payerName(inv) {
   if (inv && inv.payer_snapshot) { try { const s = JSON.parse(inv.payer_snapshot); if (s.name) return personLabel(s.name, s.activity_name); } catch (_e) { /* 파싱 실패 폴백 */ } }
   return inv.client_name || "";
-}
-
-/**
- * 목록 행(compact) = 프로젝트 상세 청구 탭 — 클릭하면 그 자리에서 펼침(청구 항목·PDF·삭제).
- * (/invoices 목록 페이지는 2026-07-16부터 넓은 표 invoiceTable를 쓴다 — 이 행은 프로젝트 탭·클라이언트 상세 전용.)
- */
-function invoiceRow(inv, { items = [], isAdmin = false, returnTo = "", openId = null } = {}) {
-  const sub = esc(payerName(inv) || "청구처 미지정");
-  // 청구 탭 행: 클릭하면 그 자리에서 펼침(details). 처리 후 ?open=ID로 복귀하면 펼쳐진 채 유지.
-  const isOpen = openId != null && Number(openId) === inv.id;
-  return `
-    <details id="inv-${inv.id}" class="group border-b border-border last:border-0"${isOpen ? " open" : ""}>
-      <summary class="row-link flex cursor-pointer list-none items-center justify-between gap-3 py-3">
-        <div class="min-w-0">
-          <div class="truncate font-medium">${esc(inv.title)}</div>
-          <div class="mt-1 flex flex-wrap gap-1">${invoiceBadge(inv)}</div>
-          <div class="mt-0.5 truncate text-xs text-muted">${sub}</div>
-        </div>
-        <div class="flex shrink-0 items-center gap-2">
-          <div class="text-right">
-            <div class="tabular text-sm font-semibold">${formatKRW(inv.amount)}</div>
-          </div>
-          ${detailsChevron()}
-        </div>
-      </summary>
-      ${invoiceExpandBody(inv, { items, isAdmin, returnTo })}
-    </details>`;
 }
 
 /**
@@ -335,64 +228,4 @@ function invoiceBulkBar(ret = "/invoices") {
     </form>`;
 }
 
-/**
- * 프로젝트 상세용 청구 섹션. collapsed=true면 접이식(닫힌 상태에 미수금 노출).
- * unbilledForm: 미청구 작업 + 청구 가능 녹음 세션 청구 생성 폼 HTML(있으면 펼친 내용 맨 위에 표시).
- * unbilledCount: 미청구 작업·세션 수(>0이면 섹션 자동 펼침 + 헤더 배지).
- */
-function invoicesSection({ project, rows, isAdmin, collapsed = false, unbilledForm = "", unbilledCount = 0, openId = null }) {
-  const list = rows.length
-    ? rows
-        .map((i) =>
-          invoiceRow(i, {
-            items: i.items || [],
-            isAdmin,
-            returnTo: `/projects/${project.id}?tab=invoice&open=${i.id}`,
-            openId,
-          })
-        )
-        .join("")
-    : emptyState("청구 내역이 없습니다.");
-  // ('금액 직접 입력' 수동 청구 링크는 2026-07-08 폐지 — 청구는 이 탭의 청구 생성 체크리스트에서만.)
-  const total = rows.reduce((s, i) => s + (i.amount || 0), 0);
-  const due = rows.reduce((s, i) => s + (i.status === "발행" ? balanceOf(i) : 0), 0);
-  const summary = rows.length
-    ? `<div class="mb-2 flex gap-4 text-xs text-muted">
-         <span>합계 <b class="tabular text-fg">${formatKRW(total)}</b></span>
-         <span>미수 <b class="tabular ${due > 0 ? "text-danger" : "text-fg"}">${formatKRW(due)}</b></span>
-       </div>`
-    : "";
-
-  if (collapsed) {
-    const open = unbilledCount > 0 ? " open" : "";
-    const unbilledHint = unbilledCount > 0
-      ? `<span class="badge bg-warning/10 text-warning">미청구 ${unbilledCount}</span>`
-      : "";
-    const dueHint = due > 0 ? `<span class="tabular text-xs text-danger">미수 ${formatKRW(due)}</span>` : "";
-    const body = `
-      ${summary}
-      ${list}
-      ${unbilledForm ? `<div class="mt-4 border-t border-border pt-4">${unbilledForm}</div>` : ""}`;
-    return `
-    <details class="card group mt-3"${open}>
-      <summary class="flex cursor-pointer list-none items-center justify-between gap-3">
-        <h2 class="font-display text-base font-semibold">청구 <span class="text-sm font-normal text-muted">${rows.length}</span></h2>
-        <span class="flex items-center gap-3">${unbilledHint}${dueHint}${detailsChevron()}</span>
-      </summary>
-      <div class="mt-3 border-t border-border pt-3">${body}</div>
-    </details>`;
-  }
-
-  // 만들어진 청구(목록)를 위로, 새 청구 생성 폼은 아래로(사용자 요청 — 이미 만든 청구를 먼저 보고, 새로 만들 땐 하단 폼).
-  return `
-    <div class="card mt-3">
-      <div class="mb-2 flex items-center justify-between">
-        <h2 class="font-display text-base font-semibold">청구</h2>
-      </div>
-      ${summary}
-      ${list}
-      ${unbilledForm ? `<div class="mt-4 border-t border-border pt-4">${unbilledForm}</div>` : ""}
-    </div>`;
-}
-
-module.exports = { invoiceBadge, invoiceRow, invoiceTable, invoiceBulkBar, invoicesSection, payerInfoCard, payerName, taxToggleButtons, taxBadge, taxBadgeShort }; // displayStatus는 내부 전용; payerName=청구처 표시명(본명 (활동명)) 헬퍼; taxBadge·taxBadgeShort=매출 결제자 상세(views.revenue.js)에서 재사용(short=칸 좁은 표·항목 행용)
+module.exports = { invoiceBadge, invoiceTable, invoiceBulkBar, payerInfoCard, payerName, taxToggleButtons, taxBadge, taxBadgeShort }; // displayStatus는 내부 전용; payerName=청구처 표시명(본명 (활동명)) 헬퍼; taxBadge·taxBadgeShort=매출 결제자 상세(views.revenue.js)에서 재사용(short=칸 좁은 표·항목 행용)

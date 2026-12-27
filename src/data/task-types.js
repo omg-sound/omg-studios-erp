@@ -28,7 +28,7 @@ function listTaskTypes({ includeInactive = false } = {}) {
   const rows = taskTypeCache().rows;
   return includeInactive ? rows : rows.filter((r) => r.active);
 }
-/** 활성 종류(작업 폼 옵션·빠른추가 출처). */
+/** 활성 종류(작업 폼 옵션 출처). */
 function activeTaskTypes() {
   return taskTypeCache().rows.filter((r) => r.active);
 }
@@ -49,7 +49,6 @@ function taskTypeFields(input) {
   return {
     label: String(input.label || "").trim(),
     task_group: "Post_Production", // 분류 개념 폐기 — 곡·콘텐츠 작업은 모두 후반작업(task_group은 레거시 컬럼으로만 보존)
-    is_quick: input.is_quick ? 1 : 0,
     sort_order: Number.isFinite(Number(input.sort_order)) ? Number(input.sort_order) : 100,
   };
 }
@@ -59,8 +58,8 @@ function createTaskType(input = {}) {
   const key = `tt_${crypto.randomBytes(5).toString("hex")}`; // 안정 불투명 key(라벨 변경에도 불변)
   db()
     .prepare(
-      `INSERT INTO task_types (key, label, task_group, is_quick, sort_order, active)
-       VALUES (@key,@label,@task_group,@is_quick,@sort_order,1)`
+      `INSERT INTO task_types (key, label, task_group, sort_order, active)
+       VALUES (@key,@label,@task_group,@sort_order,1)`
     )
     .run({ key, ...f });
   invalidateTaskTypeCache();
@@ -70,7 +69,7 @@ function updateTaskType(id, input = {}) {
   if (!f.label) throw new Error("TASK_TYPE_LABEL_REQUIRED");
   db()
     .prepare(
-      `UPDATE task_types SET label=@label, task_group=@task_group, is_quick=@is_quick, sort_order=@sort_order WHERE id=@id`
+      `UPDATE task_types SET label=@label, task_group=@task_group, sort_order=@sort_order WHERE id=@id`
     )
     .run({ id, ...f });
   invalidateTaskTypeCache();
@@ -96,7 +95,6 @@ function bulkUpdateTaskTypes(body = {}) {
       if (body[`label_${r.id}`] == null) continue;
       const input = {
         label: body[`label_${r.id}`],
-        is_quick: body[`is_quick_${r.id}`],
         sort_order: r.sort_order, // ⚠️ 미전송이면 taskTypeFields가 100으로 리셋 — 사용자 ↑↓ 순서 보존
       };
       try { updateTaskType(r.id, input); updated++; }

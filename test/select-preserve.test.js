@@ -14,7 +14,6 @@ init();
 test.after(() => cleanupDb(process.env.DB_PATH, db()));
 
 const { projectForm } = require("../src/views.projects");
-const { sessionsSection } = require("../src/views.sessions");
 const { listProjectManagers } = require("../src/data");
 
 const D = db();
@@ -60,27 +59,25 @@ test("PM 미지정 프로젝트는 '미지정'이 그대로(과잉 동작 방지
   assert.ok(!/selected/.test(sel.replace(/<option value="" [^>]*>/, "")), "선택된 담당자 없음");
 });
 
-test("세션 탭 PM 표기도 비활성 PM의 이름을 보여준다(정보 탭과 어긋나지 않게)", () => {
-  const html = sessionsSection({ project: project(), rows: [], isAdmin: true, managers: listProjectManagers(), rateItems: [], rooms: [] });
-  assert.match(html, /퇴사엔지/, "활성 목록에 없어도 이름을 되짚어 표기");
-});
-
 // ── 전수 점검(2026-08-02): 같은 불변식이 필요한 나머지 자리 ──
 // "선택지가 필터된 목록에서 나오는 select은 현재값이 목록에 없어도 보존한다."
 // 보존 안 하면 폼이 빈 값을 제출하고 서버가 그대로 null로 저장한다(실측으로 확인한 결함 클래스).
 // ⚠️서버는 이 값들을 `WHERE id = ?`로만 조회한다(active를 안 본다) → 보존된 값은 정상 저장된다.
-const { tracksSection } = require("../src/views.projects");
 const { sessionBookingFields } = require("../src/views.sessions");
 const { bookingDefaultsSection } = require("../src/views.settings");
-const { listTaskGroupsForProject, listRooms } = require("../src/data");
+const { listTaskGroupsForProject, listSessionsForProject, listRooms } = require("../src/data");
 const USER = { id: 1, role: "chief" };
+const { projectSheet } = require("../src/views.project-sheet");
+const sheetFor = (id) => projectSheet({
+  project: D.prepare("SELECT * FROM projects WHERE id = ?").get(id), composer: "", billable: [], invoices: [],
+  sessions: listSessionsForProject(USER, id).rows, tasks: listTaskGroupsForProject(USER, id).groups.flatMap((g) => g.tasks), managers: listProjectManagers(), rooms: listRooms({ bookableOnly: true }),
+});
 const selNamed = (html, name) => (html.match(new RegExp(`<select[^>]*name="${name}"[\\s\\S]*?</select>`)) || [""])[0];
 
 test("작업 담당 엔지니어: 비활성 담당자 배정이 보존된다(정산·원천세 근거)", () => {
   // 지급까지 끝난 작업 — PAYOUT_LOCKED는 '삭제'만 막고 이 UPDATE 경로는 막지 않는다.
   const task = D.prepare("INSERT INTO track_tasks (project_id, task_type, status, engineer_id, engineer_name, worker_rate, worker_paid) VALUES (?, 'Mixing', 'Pending', ?, '퇴사엔지', 300000, 1)").run(projId, goneId).lastInsertRowid;
-  const b = listTaskGroupsForProject(USER, projId); // 반환 = { project, groups } (개편 2단계 — 곡 묶음은 보기로만)
-  const html = tracksSection({ project: b.project, groups: b.groups, isAdmin: true, managers: listProjectManagers(), expandTaskId: task });
+  const html = sheetFor(projId);
   const sel = selNamed(html, "engineer_id");
   assert.match(sel, new RegExp(`<option value="${goneId}" selected[^>]*>퇴사엔지 \\(목록에 없음\\)`), "배정이 selected로 살아 있다");
   // data-external은 외주 지급단가 칸 노출을 가른다 — 보존 옵션도 담당자 행에서 되짚어 세운다.
@@ -93,6 +90,8 @@ test("세션 담당 엔지니어: 비활성 담당자 배정이 보존된다(PAY
   const s = D.prepare("SELECT * FROM sessions WHERE id = ?").get(sess);
   const html = sessionBookingFields(s, listProjectManagers(), listRooms());
   assert.match(html, new RegExp(`<option value="${goneId}" selected[^>]*>퇴사엔지 \\(목록에 없음\\)`));
+  assert.match(sheetFor(projId), new RegExp(`name="engineer_ids"[\\s\\S]*?<option value="${goneId}" selected[^>]*>퇴사엔지 \\(목록에 없음\\)`), "프로젝트 화면의 수정 칸도");
+  assert.match(sheetFor(projId), /<dt>PM<\/dt><dd>퇴사엔지<\/dd>/, "정보 열의 PM 이름도 되짚어 보인다");
 });
 
 test("예약 기본값: 비활성 담당자 설정이 보존된다(설정 저장만으로 비워지지 않게)", () => {

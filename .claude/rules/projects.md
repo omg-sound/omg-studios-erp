@@ -1,7 +1,7 @@
 ---
 paths:
   - "src/routes/{new,projects,dashboard,search}.routes.js"
-  - "src/views.{new,projects,today,composer}.js"
+  - "src/views.{new,projects,project-sheet,today,composer}.js"
   - "src/data/{projects,project-write,tracks,dashboard,search}.js"
   - "src/lib/task-order.js"
 ---
@@ -22,7 +22,14 @@ paths:
 - 세션·작업 칸은 fieldset 둘이고 고르지 않은 쪽은 `disabled`(제출·겹침 확인 모두 제외). 새 칸은 반드시 둘 중 한쪽이나 공통 자리에 넣는다.
 - 기존 프로젝트를 고르면 아티스트·제작 칸을 끈다. 프로젝트 정보는 상자에서 고치지 않는다(`project_info_touched` 없음).
 - `추가`는 `[data-composer-submit]`으로 찾는다. 콤보의 등록 창 안에도 `.btn-primary`가 있다.
-- `return=/`이면 `?made=s12`·`?made=t3,t4`로 돌아와 방금 추가한 것을 보인다(이번 주 밖 일정은 목록에 없다).
+- `return`이 `/`·`/projects/ID`면 `?made=s12`·`?made=t3,t4`로 돌아와 방금 추가한 것을 보인다.
+
+### 프로젝트 한 장(`views.project-sheet.js`)
+- 탭이 없다. 입력 상자·세션·작업 줄 + 오른쪽 정보·청구서. 정보 수정만 `?edit=1`. 탭을 되살리지 않는다.
+- 옛 주소는 화면이 해석한다: `?tab=sessions&open=ID`·`?tab=tracks&expand=ID`는 그 줄을 펼친다. 다른 화면의 링크도 이 형식을 쓴다.
+- 🔒 체크할 수 있는 줄은 `listBillableItems` 결과뿐이다. 화면에서 청구 조건을 다시 판단하지 않는다. 청구된 줄은 읽기 전용.
+- 🔒 세션 수정 칸은 입력 상자와 같은 `sessionFieldset`이고, **펼쳐서 그대로 저장하면 아무것도 바뀌지 않아야 한다**(비어 있던 예약 담당자·장소는 '미지정'으로 연다). 칸을 늘리면 `project-sheet.test.js`가 지키는지 본다.
+- [청구서 만들기]는 안 고르면 날짜가 지난 미청구 전부, 고르면 고른 것만 `/invoices/new`로 보낸다.
 
 ## 프로젝트 정보
 - 유형 구분·마감일은 없다. `project_type`·`due_date`는 읽지 않는 옛 컬럼.
@@ -43,7 +50,7 @@ paths:
 ## 목록과 집계
 - 3탭은 서로 겹치지 않는다(`splitProjectTabs`): 진행 중(다가오는 세션 있음) / 청구 필요(없음 + 미청구) / 완료(없음 + 미청구 0). `is_completed = content_cnt > 0 AND upcoming_cnt = 0`, 오늘 세션은 다가오는 세션이다.
 - 🔒 미청구 수 `unbilled_cnt`는 완료 여부와 무관하고, 세션 조건은 청구 후보와 **같은 조건**이어야 한다. 갈리면 매출이 조용히 샌다. 회귀 `billing-radar.test.js`.
-- 🔒 '작업 없는 믹싱·마스터링 세션' 신호는 목록·청구 탭(`hasPostprodSessionNeedingBilling`)·대기함 알림이 같은 조건(`session_date <= 오늘`)을 쓴다.
+- 🔒 '작업 없는 믹싱·마스터링 세션' 신호는 목록·프로젝트 화면(`hasPostprodSessionNeedingBilling`)·대기함 알림이 같은 조건(`session_date <= 오늘`)을 쓴다.
 - 금액은 **청구된 것만** 더한다. 청구서 할인은 `invoiceDiscountByProject`로 뺀다.
 - 목록 요약은 묶음 조회(`listProjectSummaries`)로. 행마다 쿼리하지 않는다(`session-list-batch.test.js`).
 - **'내 프로젝트만'은 기본 켜짐, 대표만 기본 꺼짐.** 마지막 선택을 기억하지 않는다. 주소에는 **기본과 다른 상태만** 싣고 그 판단은 라우트의 `mineParam` 하나가 한다(탭·검색·더 보기·상세 복귀 모두). 내 것이 0건이면 전체 보기 버튼을 준다.

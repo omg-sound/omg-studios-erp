@@ -12,7 +12,7 @@ paths:
 설계: `docs/redesign/03-billing-inbox.md`·`06-billing-drafts.md`. 화면 상세: `SCREENS.md`.
 
 ## 만들기
-- 🔒 청구서를 만드는 길은 **청구 대기함 하나**: `/invoices/inbox` → `/invoices/new?items=s12,t34` → `POST /invoices`(`createInvoice`). 프로젝트 청구 탭은 요약과 링크만. `createInvoiceFromTasks`는 테스트용 어댑터.
+- 🔒 청구서 **작성 화면은 하나**(`/invoices/new?items=s12&items=t34` → `POST /invoices`, `createInvoice`). 여는 곳은 청구 대기함과 프로젝트 화면이고, 프로젝트에서 열면 `return`으로 취소·발행 뒤 그 프로젝트로 돌아간다. `createInvoiceFromTasks`는 테스트용 어댑터.
 - 🔒 청구 가능 세션 조건은 `BILLABLE_SESSION_SQL` 하나. 대기함·작성·발행이 함께 쓴다. 믹싱·마스터링은 세션이 아니라 작업으로 청구하고, 작업 없는 후반 세션은 대기함 위에 알린다.
 - 🔒 금액 칸은 비워 둔다. 참고 금액(`lastAmounts`)은 옆에만 보이고 **누를 때만** 채운다. 단가표·자동 산정을 되살리지 않는다. 0원은 확인 후 허용.
 - 발행하면 세션 `billing_amount`에 청구 금액이 기록된다. 청구 전의 옛 `billing_amount`·`total_price`는 읽지 않는다.

@@ -6,10 +6,7 @@ const { docNumberWithType } = require("./config");
 const {
   esc,
   formatKRW,
-  emptyState,
-  detailsChevron,
   ddayPill,
-  explain,
   dirtyActionRow,
   personCombo,
   payerCombo,
@@ -244,46 +241,10 @@ function sessionInvoicedModal(projectId) {
         <h3 class="font-display text-base font-semibold">청구된 세션</h3>
         <p class="mt-2 text-sm text-muted">이미 청구된 세션은 수정·삭제할 수 없습니다. 청구서를 삭제한 뒤 다시 시도하세요.</p>
         <div class="mt-4 flex justify-end gap-2">
-          <a href="/projects/${projectId}?tab=invoice" class="btn-ghost btn-sm">청구 화면으로</a>
+          <a href="/projects/${projectId}" class="btn-ghost btn-sm">닫기</a>
           <button class="btn-primary btn-sm" type="button" data-modal-close>확인</button>
         </div>
       </div>
-    </div>`;
-}
-
-
-/** 메타 라인용 클라이언트 담당자 표기: "이름 (전화)" 또는 "이름", 없으면 null(filter(Boolean)로 제외). */
-function contactMetaPart(p) {
-  if (!p.contact_name) return null;
-  return p.contact_phone ? `${p.contact_name} (${p.contact_phone})` : p.contact_name;
-}
-
-
-/** 메타 한 줄 요약(아티스트 · 거래처 · 담당자 / 견적 · 완료일). */
-function projectMetaLine(p) {
-  const left = [p.artist, p.client_name, p.manager_name, contactMetaPart(p)].filter(Boolean).join(" · ") || "정보 미정";
-  const amount = projectAmount(p)
-    ? `<div class="text-sm font-semibold">${formatKRW(projectAmount(p))}</div>`
-    : `<div class="text-sm text-muted">견적 미정</div>`;
-  return { left: esc(left), amount };
-}
-
-
-/** 클라이언트(읽기 전용) 메타 카드. */
-function projectMetaReadonly(p) {
-  const { left, amount } = projectMetaLine(p);
-  const extra = [
-    p.artist_company ? `소속 ${esc(p.artist_company)}` : "",
-    p.production_company ? `제작/운영 ${esc(p.production_company)}` : "",
-  ].filter(Boolean).join(" · ");
-  return `
-    <div class="card">
-      <div class="flex items-center justify-between gap-3">
-        <div class="min-w-0 text-sm text-muted">${left}</div>
-        <div class="shrink-0 text-right">${amount}</div>
-      </div>
-      ${extra ? `<div class="mt-1 text-xs text-muted">${extra}</div>` : ""}
-      ${p.memo ? `<div class="mt-2 whitespace-pre-wrap border-t border-border pt-2 text-sm">${esc(p.memo)}</div>` : ""}
     </div>`;
 }
 
@@ -297,7 +258,7 @@ function projectMetaCard(p, err = "", { chief = false } = {}) {
   const createdEdit = chief
     ? `<form method="post" action="/projects/${p.id}/created-at" class="mt-4 flex items-center gap-2 border-t border-border/40 pt-3">
          <label class="text-xs text-muted">작성일</label>
-         <input type="hidden" name="return" value="/projects/${p.id}?tab=project" />
+         <input type="hidden" name="return" value="/projects/${p.id}?edit=1" />
          ${dateCombo("created_at", dateStr, { label: "작성일", inputCls: "input w-[9rem] py-1.5 text-sm tabular" })}
          <button type="submit" class="btn-ghost btn-xs shrink-0">작성일 저장</button>
        </form>`
@@ -442,7 +403,7 @@ function projectEditForm(p = {}, err = "") {
       <div>
         <label class="label mb-0">메모<textarea class="input mt-1 block" name="memo" rows="3">${esc(p.memo || "")}</textarea></label>
       </div>
-      ${dirtyActionRow({ deleteFormId: `del-proj-${p.id}`, deleteLabel: "프로젝트 삭제", cancelHref: "/projects" })}
+      ${dirtyActionRow({ deleteFormId: `del-proj-${p.id}`, deleteLabel: "프로젝트 삭제", cancelHref: `/projects/${p.id}` })}
     </form>`;
 }
 
@@ -571,112 +532,6 @@ function managerSelect(selectedId) {
 
 
 /**
- * 프로젝트 '작업' 탭(개편 2단계 — 곡 계층 제거). 같은 곡명끼리 **보기로만** 묶는다(곡은 개체가 아니라 작업의 곡명 칸).
- * @param {{project:object, groups:Array<{key:string,title:string,artist:?string,tasks:Array}>}} o
- */
-function tracksSection({ project, groups = [], isAdmin, managers = [], expandTaskId = null }) {
-  const list = groups.length
-    ? groups.map((g) => songGroupCard(project, g, { isAdmin, managers, expandTaskId })).join("")
-    : emptyState("등록된 작업이 없습니다.");
-  const hint = isAdmin
-    ? explain(`세션(예약)과 <span class="text-muted">별개로</span> 후반작업(보컬튠·믹싱·마스터링 등)을 기록합니다. 곡명이 같은 작업끼리 묶어 보여 줍니다. 여기선 <span class="text-fg">종류·담당·진행 상태</span>만 기록하고, <span class="text-fg">금액은 청구 탭에서</span> 정합니다.`)
-    : "";
-  return `
-    <section class="card mt-3 space-y-4">
-      <div class="flex items-center justify-between gap-3">
-        <h2 class="font-display text-base font-semibold">작업</h2>
-      </div>
-      ${hint}
-      <div class="space-y-3">${list}</div>
-      ${isAdmin ? `<div class="border-t border-border pt-4"><div class="mb-2 text-sm font-medium text-muted">작업 추가</div>${taskCreateForm(project, managers)}</div>` : ""}
-    </section>`;
-}
-
-
-/** 작업 추가 폼 — 곡명 칸의 **줄마다** 작업 하나(옛 '곡 일괄 추가' 대체. 예: 믹싱 10곡을 한 번에). */
-function taskCreateForm(project, managers = []) {
-  return `
-    <form method="post" action="/projects/${project.id}/tasks" class="space-y-2 rounded-lg border border-border bg-bg p-3" data-worker-rate-form>
-      <div class="grid gap-2 sm:grid-cols-3">
-        <div><label class="label mb-0 text-xs">작업 종류<select class="input mt-0.5 block py-1.5 text-sm" name="task_type">${taskTypeOptions(defaultTaskType())}</select></label></div>
-        <div><label class="label mb-0 text-xs">담당 엔지니어<select class="input mt-0.5 block py-1.5 text-sm" name="engineer_id">${engineerSelect(managers, {})}</select></label></div>
-        <div><span class="label mb-0 text-xs">작업일 <span class="font-normal text-muted">(선택)</span></span><div class="mt-0.5">${dateCombo("work_date", "", { label: "작업일", inputCls: "input w-full py-1.5 text-sm", placeholder: "비우면 미정" })}</div></div>
-      </div>
-      <div data-worker-rate><label class="label mb-0 text-xs">외주 지급단가 <span class="font-normal text-muted">(원 · 작업마다 같은 값)</span><input class="input mt-0.5 block py-1.5 text-sm" name="worker_rate" inputmode="numeric" placeholder="0" /></label></div>
-      <div>
-        <label class="label mb-0 text-xs">곡명 <span class="font-normal text-muted">— 여러 곡은 줄바꿈(곡마다 작업 하나) · 비우면 프로젝트 이름</span></label>
-        <div class="mt-0.5 flex gap-2">
-          <textarea class="input flex-1 py-1.5 text-sm" name="song_title" rows="2" placeholder="곡명&#10;한 줄에 하나씩"></textarea>
-          <button class="btn-primary shrink-0 self-end px-4 py-1.5 text-sm" type="submit">추가</button>
-        </div>
-      </div>
-    </form>`;
-}
-
-
-function songGroupCard(project, group, { isAdmin, managers = [], expandTaskId = null }) {
-  const tasks = group.tasks.map((task) => taskRow(task, { isAdmin, managers, open: task.id === expandTaskId })).join("");
-  const unnamed = !group.key;
-  return `
-    <div class="rounded-lg border border-border bg-bg p-3">
-      <div class="mb-2 flex items-start justify-between gap-3">
-        <div class="min-w-0">
-          <div class="font-medium">${esc(group.title)}${unnamed ? `<span class="ml-1.5 text-xs font-normal text-muted">(곡명 없음)</span>` : ""}${group.artist ? `<span class="ml-1.5 text-xs font-normal text-muted">${esc(group.artist)}</span>` : ""}</div>
-        </div>
-        ${isAdmin ? songRenameMenu(project, group) : ""}
-      </div>
-      <div class="space-y-2">${tasks}</div>
-      ${isAdmin ? taskQuickAdd(project, group) : ""}
-    </div>`;
-}
-
-/** 곡 이름 바꾸기 — 이 곡명의 미청구 작업 전부(청구된 작업은 스냅샷 잠금이라 그대로, 서버가 안내). */
-function songRenameMenu(project, group) {
-  return `
-    <details class="group shrink-0 text-right">
-      <summary class="flex cursor-pointer list-none items-center justify-end gap-1 whitespace-nowrap text-xs text-muted hover:text-fg">이름 바꾸기 ${detailsChevron()}</summary>
-      <form method="post" action="/projects/${project.id}/songs/rename" class="mt-2 flex gap-2 rounded-lg border border-border bg-surface p-3 text-left">
-        <input type="hidden" name="from" value="${esc(group.key)}" />
-        <input class="input flex-1 py-1.5 text-sm" name="to" value="${esc(group.key)}" placeholder="비우면 곡명 없음(프로젝트 이름)" aria-label="새 곡명" />
-        <button class="btn-primary btn-xs shrink-0 self-center" type="submit">바꾸기</button>
-      </form>
-    </details>`;
-}
-
-
-function taskRow(task, { isAdmin, managers = [], open = false } = {}) {
-  const label = taskTypeLabel(task.task_type);
-  // 금액은 청구 탭에서 확정 — 작업 행엔 청구된 작업의 확정액만 표시(미청구는 숨김, '기록만' 일관).
-  const amount = `<span class="text-sm font-semibold">${task.is_invoiced && task.total_price ? formatKRW(task.total_price) : ""}</span>`;
-  // 종류·담당은 '작업 저장' 후 서버 재렌더로 갱신된다(자동저장은 2026-07-01 명시 저장 버튼으로 전환).
-  const title = `<span class="min-w-0 truncate text-sm"><span class="font-medium">${esc(label)}</span><span class="text-xs text-muted">${task.engineer_name ? " · " + esc(task.engineer_name) : ""}${task.work_date ? " · " + esc(formatYmdShort(task.work_date)) : ""}</span></span>`;
-
-  // 비관리자/청구된 작업: 편집 불가 → 단순 행(접기 없음).
-  if (!isAdmin || task.is_invoiced) {
-    const billed = task.is_invoiced ? `<span class="badge bg-success/10 text-success">청구됨</span>` : "";
-    return `
-      <div id="task-${task.id}" class="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface p-2.5">
-        ${title}
-        <span class="flex shrink-0 items-center gap-1.5">${amount}${billed}</span>
-      </div>`;
-  }
-  return `
-    <details id="task-${task.id}" class="group rounded-lg border border-border bg-surface"${open ? " open" : ""}>
-      <summary class="flex cursor-pointer list-none items-center justify-between gap-2 p-2.5">
-        ${title}
-        <span class="flex shrink-0 items-center gap-2">
-          ${amount}
-          ${detailsChevron()}
-        </span>
-      </summary>
-      <div class="border-t border-border p-2.5">
-        ${taskEditForm(task, managers)}
-      </div>
-    </details>`;
-}
-
-
-/**
  * 담당 엔지니어 select 옵션(담당자 마스터, value=manager.id). 선택 기준은 task.engineer_id.
  * 레거시(engineer_id 없이 engineer_name만 있는) 작업은 value='legacy' 보존 옵션으로 표시 — 저장 시 이름이 유지된다.
  */
@@ -723,70 +578,6 @@ function taskTypeOptions(current) {
 }
 
 
-function taskEditForm(task, managers = []) {
-  const legacyName = !task.engineer_id && task.engineer_name ? String(task.engineer_name) : "";
-  // 상태(완료 여부)는 헤더의 독립 토글 버튼(POST /tasks/:id/status)이 전담(2026-07-05) — 이 폼엔 상태 필드 없음(종류·담당·외주단가만).
-  // 명시적 저장 버튼(변경 시 하이라이트) — app.js [data-dirty-form] 공통.
-  return `
-    <form method="post" action="/projects/tasks/${task.id}" id="task-form-${task.id}" class="grid gap-2 sm:grid-cols-2" data-dirty-form>
-      <div>
-        <label class="label mb-0 text-xs">작업 종류<select class="input mt-0.5 block py-1.5 text-sm" name="task_type">${taskTypeOptions(task.task_type)}</select></label>
-      </div>
-      <div>
-        <label class="label mb-0 text-xs">담당 엔지니어<select class="input mt-0.5 block py-1.5 text-sm" name="engineer_id">${engineerSelect(managers, task)}</select></label>
-      </div>
-      <div>
-        <span class="label mb-0 text-xs">작업일 <span class="font-normal text-muted">(선택)</span></span>
-        <div class="mt-0.5">${dateCombo("work_date", task.work_date || "", { label: "작업일", placeholder: "비우면 미정" })}</div>
-      </div>
-      <div>
-        <label class="label mb-0 text-xs">곡명 <span class="font-normal text-muted">(비우면 프로젝트 이름)</span><input class="input mt-0.5 block py-1.5 text-sm" name="song_title" value="${esc(task.song_title || "")}" autocomplete="off" /></label>
-      </div>
-      <div>
-        <label class="label mb-0 text-xs">곡 아티스트 <span class="font-normal text-muted">(프로젝트와 다를 때만)</span><input class="input mt-0.5 block py-1.5 text-sm" name="song_artist" value="${esc(task.song_artist || "")}" autocomplete="off" /></label>
-      </div>
-      <div data-worker-rate>
-        <label class="label mb-0 text-xs">외주 지급단가 <span class="font-normal text-muted">(정산 기준 · 원)</span><input class="input mt-0.5 block py-1.5 text-sm" name="worker_rate" inputmode="numeric" placeholder="0" value="${esc(String(task.worker_rate || ""))}" /></label>
-      </div>
-      ${legacyName ? `<input type="hidden" name="engineer_name" value="${esc(legacyName)}" />` : ""}
-      <div class="flex items-center justify-end gap-2 sm:col-span-2">
-        <button class="btn-ghost btn-xs text-danger mr-auto" type="submit" form="del-task-${task.id}">작업 삭제</button>
-        <span class="text-xs text-warning" data-dirty-hint hidden>저장되지 않은 변경사항</span>
-        <button class="btn-primary btn-xs transition" type="submit" data-dirty-save>작업 저장</button>
-      </div>
-    </form>
-    <form method="post" action="/projects/tasks/${task.id}/delete" id="del-task-${task.id}" data-confirm="이 작업을 삭제할까요?" class="hidden"></form>`;
-}
-
-
-/** 다음 단계 빠른 추가 — is_quick 종류 버튼(기본 단가 주입), +기타는 전체 활성 종류 그룹 + 금액 인라인 입력(0원 강제 방지). 추가하면 편집이 펼쳐져 조정할 수 있다. */
-function taskQuickAdd(project, group) {
-  const types = activeTaskTypes();
-  const quickTypes = types.filter((t) => t.is_quick);
-  const quick = (t) => `
-    <form method="post" action="/projects/${project.id}/tasks">
-      <input type="hidden" name="song_title" value="${esc(group.key)}" />
-      <input type="hidden" name="task_type" value="${esc(t.key)}" />
-      <button class="rounded-md border border-border bg-bg btn-xs hover:border-primary hover:text-primary" type="submit">${esc(t.label)}</button>
-    </form>`;
-  const flatOptions = types.map((t) => `<option value="${esc(t.key)}">${esc(t.label)}</option>`).join(""); // 분류 폐기 — optgroup 없이 평면 목록
-  const other = `
-    <details class="align-top">
-      <summary class="cursor-pointer list-none rounded-md border border-border bg-bg btn-xs hover:border-primary hover:text-primary">+ 기타</summary>
-      <form method="post" action="/projects/${project.id}/tasks" class="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface p-2">
-        <input type="hidden" name="song_title" value="${esc(group.key)}" />
-        <select class="input py-1.5 text-sm" name="task_type">${flatOptions}</select>
-        <button class="btn-primary btn-xs" type="submit">추가</button>
-      </form>
-    </details>`;
-  return `
-    <div class="mt-3">
-      <div class="mb-1.5 text-xs text-muted">다음 단계 추가</div>
-      <div class="flex flex-wrap items-center gap-1.5">${quickTypes.map(quick).join("")}${other}</div>
-    </div>`;
-}
-
-
 module.exports = { artistCombo,
   newProjectMenu,
   projectListRow,
@@ -799,8 +590,6 @@ module.exports = { artistCombo,
   projectSummaryHtml,
   projectForm,
   projectMetaCard,
-  projectMetaReadonly,
-  tracksSection,
   sessionInvoicedModal,
   projectInfoFields,
   projectInfoSummary,

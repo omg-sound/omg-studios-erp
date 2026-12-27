@@ -141,14 +141,13 @@ function taskTypesPane() {
   return `
       <section class="card space-y-4" id="task-types-section">
         <div>
-          <h2 class="font-display text-lg font-semibold">작업 종류 <span class="text-sm font-normal text-muted">(후반작업)</span>${settingHint(`후반작업 종류(보컬튠·믹싱·마스터링 등)를 관리합니다. '빠른추가'를 켜면 프로젝트 작업 탭의 빠른 추가 버튼에 노출됩니다. 금액은 종류마다 정해 두지 않고 청구서에서 직접 적습니다.`, "작업 종류 설정 설명")}</h2>
+          <h2 class="font-display text-lg font-semibold">작업 종류 <span class="text-sm font-normal text-muted">(후반작업)</span>${settingHint(`후반작업 종류(보컬튠·믹싱·마스터링 등)를 관리합니다. 금액은 종류마다 정해 두지 않고 청구서에서 직접 적습니다.`, "작업 종류 설정 설명")}</h2>
         </div>
         ${(() => {
           // 추가 폼은 목록의 첫 행이고 편집 행과 같은 모양이다(열 제목 줄 없음).
           const addRow = `
         <form method="post" action="/settings/task-types" class="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border p-2">
           <input class="input min-w-0 flex-1 py-1.5 text-sm sm:max-w-[14rem]" name="label" placeholder="+ 새 작업 종류 이름 (예: 보컬튠)" aria-label="작업 종류명" required />
-          ${quickAddToggle("is_quick", false)}
           <span class="ml-auto shrink-0"><button class="btn-ghost btn-xs whitespace-nowrap" type="submit">추가</button></span>
         </form>`;
           if (!taskTypes.length) return scrollX(addRow, "space-y-1.5") + emptyState("등록된 작업 종류가 없습니다.");
@@ -503,20 +502,11 @@ function taskTypeRow(t) {
   return `
     <div class="flex flex-wrap items-center gap-2 rounded-lg p-2" id="task-type-${t.id}">
       <input class="input min-w-0 flex-1 py-1.5 text-sm sm:max-w-[14rem]" name="label_${t.id}" value="${esc(t.label)}" aria-label="작업 종류명" required />
-      ${quickAddToggle(`is_quick_${t.id}`, t.is_quick)}
       <span class="ml-auto flex shrink-0 items-center gap-1">
         <button class="btn-ghost btn-xs whitespace-nowrap text-danger" type="submit" form="tt-del-${t.id}">삭제</button>
         ${moveButtons(`tt-mv-u-${t.id}`, `tt-mv-d-${t.id}`)}
       </span>
     </div>`;
-}
-
-/** 작업 종류의 빠른추가 토글(켜면 프로젝트 작업 탭의 빠른 추가 버튼에 노출). */
-function quickAddToggle(name, checked) {
-  return `
-      <label class="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs text-muted">
-        <input type="checkbox" name="${name}" value="1" ${checked ? "checked" : ""} /> 빠른추가
-      </label>`;
 }
 
 /** 작업 종류 행의 형제 hidden 액션 폼(↑↓·삭제) — bulk 폼 밖에 렌더해 중첩 폼 회피. */

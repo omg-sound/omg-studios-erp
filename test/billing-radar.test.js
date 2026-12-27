@@ -240,19 +240,6 @@ test("hasPostprodSessionNeedingBilling: 미래 세션은 false, 날짜가 된 �
   assert.equal(hasPostprodSessionNeedingBilling(past), true, "날짜가 지나면 청구 미착수 신호");
 });
 
-test("projectBillingSummary(개편 3단계 — 프로젝트 청구 탭): 후보 0 + 후반작업 플래그 → 안내 문구, 대기함 링크", () => {
-  const { projectBillingSummary } = require("../src/views.billing");
-  const proj = { id: 77, title: "x", internal_support: 0 };
-  const withFlag = projectBillingSummary({ project: proj, items: [], postprod: true });
-  assert.match(withFlag, /작업을 만들어야 청구할 수 있습니다/);
-  const noFlag = projectBillingSummary({ project: proj, items: [], postprod: false });
-  assert.doesNotMatch(noFlag, /작업을 만들어야/);
-  const withItems = projectBillingSummary({ project: proj, items: [{ kind: "session", label: "10월 2일 · 녹음", future: false, waived: false }] });
-  assert.match(withItems, /href="\/invoices\/inbox\?project=77"/, "청구서는 대기함에서 — 이 프로젝트로 걸러 연다");
-  assert.doesNotMatch(withItems, /금액 미정|₩/, "금액은 청구서 작성 화면에서 — 요약에 없다");
-  assert.match(projectBillingSummary({ project: { ...proj, internal_support: 1 } }), /내부 지원/);
-});
-
 // ── ⑤ 내부 지원 프로젝트(청구 대상 아님, 2026-08-26) ──
 
 test("internal_support=1: 지난 후반작업 세션 + 미청구 작업 있어도 unbilled_cnt=0, done 탭으로 분류", () => {

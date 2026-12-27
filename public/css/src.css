@@ -232,6 +232,67 @@ html[data-apple] {
   .composer [data-engineer-row]:only-child [data-engineer-remove] {
     display: none;
   }
+  /* 프로젝트 한 장(views.project-sheet.js) — 본문 + 오른쪽 정보 열. 좁으면 정보가 아래로 간다. */
+  .composer-flat {
+    @apply rounded-none border-0 bg-transparent p-0 sm:p-0;
+    box-shadow: none;
+  }
+  .composer-untitled > fieldset > .composer-row:first-of-type {
+    margin-top: 0; /* 이름 칸이 없는 상자는 고르는 칸이 첫 줄 */
+  }
+  .sheet {
+    @apply grid gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_16rem];
+  }
+  .sheet-row {
+    @apply flex items-start border-b border-border;
+  }
+  .sheet-check {
+    @apply flex h-11 w-8 shrink-0 items-center justify-center sm:h-10;
+  }
+  .sheet-cells {
+    @apply flex list-none flex-wrap items-baseline gap-x-3 px-2 py-2.5 text-sm sm:flex-nowrap;
+  }
+  summary.sheet-cells,
+  .sheet-fold {
+    @apply cursor-pointer;
+  }
+  .sheet-fold {
+    @apply flex list-none items-center gap-1 border-b border-border py-2.5 pl-10 text-sm text-muted;
+  }
+  .sheet-made {
+    background-color: rgb(var(--color-fg) / 0.05);
+  }
+  .sheet-date {
+    @apply shrink-0 text-muted sm:w-[4.75rem];
+  }
+  .sheet-main {
+    @apply order-last w-full min-w-0 break-keep sm:order-none sm:w-auto sm:flex-1;
+  }
+  .sheet-main-first {
+    @apply order-none w-auto flex-1;
+  }
+  .sheet-who {
+    @apply text-muted sm:max-w-[9rem] sm:truncate;
+  }
+  .sheet-state {
+    @apply ml-auto shrink-0 whitespace-nowrap text-right sm:ml-0 sm:min-w-[4rem];
+  }
+  .sheet-edit {
+    @apply px-2 pb-4 pt-1;
+  }
+  .sheet-bill {
+    @apply sticky bottom-0 z-10 mt-2 bg-bg py-3;
+  }
+  .side-row {
+    @apply flex justify-between gap-4 border-b border-border py-2.5 text-sm text-muted;
+  }
+  .side-row dt {
+    @apply shrink-0;
+  }
+  .side-row dd {
+    @apply min-w-0 whitespace-pre-line text-right text-fg;
+    overflow-wrap: anywhere;
+  }
   /* 둘 중 하나 고르기(세션/작업) */
   .seg {
     @apply inline-flex rounded-lg bg-elevated p-0.5 text-sm;

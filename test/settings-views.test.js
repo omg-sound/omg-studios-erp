@@ -32,7 +32,6 @@ test("작업 종류: 인라인 필드 + bulk 폼, 기본 단가 칸 없음(개�
   assert.ok(html.includes('action="/settings/task-types/bulk"'), "작업 종류 bulk 폼");
   assert.ok(html.includes(`name="label_${t.id}"`), "작업 종류 행 인라인 입력");
   assert.ok(!html.includes(`name="unit_price_${t.id}"`) && !html.includes("기본 단가"), "기본 단가 칸 없음 — 작업 금액은 청구서에서 직접");
-  assert.ok(html.includes(`name="is_quick_${t.id}"`), "빠른추가 토글은 유지");
   assert.ok(!formSegment(html, 'id="task-types-bulk-form"').slice(1).includes("<form"), "작업 종류 bulk 폼 안에 중첩 폼 없음");
   for (const fid of [`tt-mv-u-${t.id}`, `tt-del-${t.id}`]) {
     assert.ok(html.includes(`form="${fid}"`), `버튼이 ${fid} 참조`);

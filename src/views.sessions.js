@@ -3,7 +3,7 @@
 /** 세션(스튜디오 일정) 렌더 — 프로젝트 상세 섹션 + 전역 일정에서 공유. */
 
 const { config, SESSION_TYPES, RENTAL_SESSION_TYPES, SESSION_STATUS_BADGE } = require("./config");
-const { esc, formatKRW, emptyState, detailsChevron, explain, dirtyActionRow, personCombo, personComboOptionsScript, personComboCompanyScript, personLabel, dateCombo } = require("./views");
+const { esc, formatKRW, detailsChevron, explain, dirtyActionRow, personCombo, personLabel, dateCombo } = require("./views");
 const { formatYmdShort, ddayLabel, todayYmd, minutesBetween, durationKo, calendarMonthCells } = require("./lib/date");
 const { listRooms, getRoom, getDefaultBooker, bookerRef, resolveBookerRef, getProMinutes, contactOptions, partyOptions, listSessionDirectors, listSessionEngineers, listProjectManagers } = require("./data");
 
@@ -22,9 +22,9 @@ function resolveRooms(rooms) {
  * 목록은 예약 대상만이지만, **이미 그 세션에 잡혀 있는 장소는 예약 대상이 아니어도 살려 둔다** —
  * 안 그러면 그 세션을 편집·저장하는 순간 장소가 조용히 '미지정'으로 바뀐다(담당자 select의 '(목록에 없음)'과 같은 이유).
  */
-function roomSelect(rooms, currentId, { cls = "input mt-1 block py-1.5 text-sm", label = "" } = {}) {
+function roomSelect(rooms, currentId, { cls = "input mt-1 block py-1.5 text-sm", label = "", keepEmpty = false } = {}) {
   const cur = currentId == null || currentId === "" ? "" : String(currentId);
-  const auto = cur === "" && rooms.length ? String(rooms[0].id) : cur; // 신규 예약은 첫 장소 기본
+  const auto = cur === "" && !keepEmpty && rooms.length ? String(rooms[0].id) : cur; // 신규 예약은 첫 장소 기본. 고칠 때(keepEmpty)는 미지정을 그대로 둔다
   const opts = [];
   const list = [...rooms];
   if (cur && !list.some((r) => String(r.id) === cur)) {
@@ -52,6 +52,12 @@ function bookerOptions(managers, ref) {
   }
   for (const m of managers) out.push(`<option value="${m.id}" ${String(m.id) === cur ? "selected" : ""}>${esc(m.name)}</option>`);
   return out.join("");
+}
+
+/** 고치는 세션의 예약 담당자 옵션 — 비어 있던 기록은 '미지정'으로 열어, 저장만 해도 첫 사람으로 채워지지 않게 한다. */
+function sessionBookerOptions(managers, s) {
+  const ref = bookerRef(s);
+  return (ref ? "" : `<option value="" selected>미지정</option>`) + bookerOptions(managers, ref);
 }
 
 /** 담당 엔지니어 다대다 행의 select 옵션 — value=담당자 마스터 id(동명이인·이름변경에도 안전).
@@ -162,6 +168,14 @@ function durationButtons(initMinutes = 0) {
     </div>`;
 }
 
+/** 종료 날짜 칸의 처음 값 — 화면이 계산하는 값과 같아야 한다(다르면 펼치기만 해도 '저장되지 않은 변경'이 된다). */
+function endDateOf(s) {
+  const d = s.session_date || todayYmd();
+  if (s.all_day && s.end_date && s.end_date > d) return s.end_date; // 종일 다일 일정
+  if (s.start_time && s.end_time && s.end_time < s.start_time) return new Date(Date.parse(`${d}T00:00:00Z`) + 864e5).toISOString().slice(0, 10); // 자정 넘김 → 다음 날(양쪽 다 UTC라 날짜가 안 밀린다)
+  return d;
+}
+
 /**
  * 세션 입력 칸 묶음(추가·편집·`/new` 공용).
  * 개편 1단계(2026-10-13): 본문 = 날짜·시간 + 종류·장소, 나머지(디렉터·메모·예약 담당자·엔지니어)는
@@ -184,7 +198,7 @@ function sessionBookingFields(s, managers, rooms, defaultBooker = "", pmName = "
   // 본문 줄 = 세션 종류 + 장소(개편 1단계). 둘 다 기본값이 있지만 캘린더 표시·룸 겹침 판정에 직결돼 접지 않는다.
   const typeRateRow = `<div class="grid gap-2 sm:grid-cols-2">
          <div><label class="label-sm mb-0">세션 종류<select class="input mt-1 block py-1.5 text-sm" name="session_type" data-rec-types="${esc(RENTAL_SESSION_TYPES.join(","))}">${SESSION_TYPES.map((t) => `<option value="${esc(t)}" ${t === s.session_type ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label></div>
-         <div><label class="label-sm mb-0">장소${roomSelect(roomList, s.room_id)}</label></div>
+         <div><label class="label-sm mb-0">장소${roomSelect(roomList, s.room_id, { keepEmpty: !!s.id })}</label></div>
        </div>
        ${externalPlaceField(s, roomList)}`;
   // 담당 디렉터 — 콤마로 여러 명(2026-07-05, 아티스트 콤보와 동일 UX·옛 행 복제(+추가/✕) 폐지):
@@ -203,16 +217,6 @@ function sessionBookingFields(s, managers, rooms, defaultBooker = "", pmName = "
   // 시간 입력 = 구글 캘린더식(2026-07-04 그리드 폐지): [날짜][시작]–[종료][종료날짜(자동)] 타이핑 + 종일 + 소요 슬라이더.
   // 시작/종료는 콜론 자동 삽입(1400→14:00, app.js). 종료·슬라이더는 양방향 동기(종료 입력→소요 재계산, 소요 변경→종료 갱신).
   // 종료 날짜는 저장 필드가 아니라 자동 표시(자정 넘김이면 +1일 — 스키마는 session_date 하나, 야간 세션은 end<start로 표현).
-  const endDateInit = (() => {
-    const d = s.session_date || todayYmd();
-    if (s.all_day && s.end_date && s.end_date > d) return s.end_date; // 종일 다일 일정: 저장된 종료 날짜 복원
-    if (s.start_time && s.end_time && s.end_time < s.start_time) { // 야간(자정 넘김) → +1일
-      const t = new Date(d + "T00:00:00"); t.setDate(t.getDate() + 1); // 로컬 기준(+1일)
-      const mm = t.getMonth() + 1, dd = t.getDate();
-      return `${t.getFullYear()}-${mm < 10 ? "0" : ""}${mm}-${dd < 10 ? "0" : ""}${dd}`; // toISOString은 UTC라 KST 하루 밀림
-    }
-    return d;
-  })();
   // 레이아웃 = 구글 캘린더 일정 편집기 모사(2026-07-04 사용자 요청 — 항목은 그대로, 배치만):
   //  ① 최상단 전폭 = 시간 블록(날짜 → 시작 시간 그리드 → 소요 슬라이더) — 구글의 날짜·시간 줄
   //  ② 좌측 상자 = '세션 세부정보'(종류·룸·디렉터·메모) — 구글의 일정 세부정보 카드
@@ -238,7 +242,7 @@ function sessionBookingFields(s, managers, rooms, defaultBooker = "", pmName = "
         <div class="flex items-center gap-2">
           <span class="text-muted">–</span>
           ${timeBox("end_time", s.end_time, "18:00", 'data-end-input aria-label="종료 시간"')}
-          ${dateCombo("end_date", endDateInit, { marker: "data-end-date", label: "종료 날짜" })}
+          ${dateCombo("end_date", endDateOf(s), { marker: "data-end-date", label: "종료 날짜" })}
         </div>
         <label class="flex w-fit cursor-pointer items-center gap-2 pl-1 text-sm">
           <input type="checkbox" name="all_day" value="1" class="h-4 w-4 rounded border-border text-primary" data-all-day ${s.all_day ? "checked" : ""} /> 종일
@@ -271,7 +275,7 @@ function sessionBookingFields(s, managers, rooms, defaultBooker = "", pmName = "
           <div class="text-sm font-medium">${esc(pmName)}</div>
           <p class="mt-0.5 text-xs text-muted">프로젝트 담당 — 표기만</p>
         </div>` : ""}
-        <div><label class="label-sm mb-0">예약 담당자<select class="input mt-1 block py-1.5 text-sm" name="booker_id">${bookerOptions(managers, bookerRef(s) || defaultBooker || getDefaultBooker())}</select></label></div>
+        <div><label class="label-sm mb-0">예약 담당자<select class="input mt-1 block py-1.5 text-sm" name="booker_id">${s.id ? sessionBookerOptions(managers, s) : bookerOptions(managers, defaultBooker || getDefaultBooker())}</select></label></div>
         ${engineerField}
       </div>
     </div>
@@ -279,20 +283,8 @@ function sessionBookingFields(s, managers, rooms, defaultBooker = "", pmName = "
     </details>`;
 }
 
-/** 프로젝트 상세용 세션 추가 폼(버튼형 예약 UX). */
-function sessionCreateForm(project, managers, rooms, defaultBooker = "", pmName = "", optionsRef = "") {
-  return `
-    <form method="post" action="/sessions" class="rounded-lg border border-border bg-bg p-3" data-session-form>
-      <input type="hidden" name="project_id" value="${project.id}" />
-      ${sessionBookingFields({}, managers, rooms, defaultBooker, pmName, optionsRef)}
-      <div class="mt-4 flex justify-end">
-        <button class="btn-primary btn-sm" type="submit">+ 세션 추가</button>
-      </div>
-    </form>`;
-}
-
 /** 세션 한 행. showProject=true면 프로젝트명 링크 표시(전역 일정). tracks 전달 시 청구 작업 생성 폼 노출. */
-function sessionRow(s, { isAdmin = false, managers = [], rooms, showProject = false, projectTitle = "", pmName = "", optionsRef = "", openId = null } = {}) {
+function sessionRow(s, { isAdmin = false, managers = [], rooms, showProject = false, optionsRef = "" } = {}) {
   const typeBadge = `<span class="badge bg-bg text-muted">${esc(s.session_type)}</span>`;
   // 상태 배지: 취소만(개편 5단계 — 완료 개념 없음. 예정·완료 값은 같은 '살아 있는 일정'으로 본다).
   const statusBadge = s.status !== "취소"
@@ -402,7 +394,7 @@ function sessionRow(s, { isAdmin = false, managers = [], rooms, showProject = fa
             <button class="btn-ghost btn-xs text-danger" type="submit">일정 취소</button>
           </form>`;
   return `
-    <details id="sess-${s.id}"${openId != null && Number(openId) === Number(s.id) ? " open" : ""} class="group overflow-hidden rounded-lg border border-border bg-surface${s.status === "취소" ? " opacity-60" : ""}">
+    <details id="sess-${s.id}" class="group overflow-hidden rounded-lg border border-border bg-surface${s.status === "취소" ? " opacity-60" : ""}">
       <summary class="row-link flex cursor-pointer list-none items-start justify-between gap-2 p-3">
         ${header}
         <div class="flex min-w-0 flex-col items-end gap-1">
@@ -413,7 +405,7 @@ function sessionRow(s, { isAdmin = false, managers = [], rooms, showProject = fa
       <div class="border-t border-border p-3">
         <form id="del-sess-${s.id}" method="post" action="/sessions/${s.id}/delete" data-confirm="이 세션을 삭제할까요?" class="hidden"></form>
         <form method="post" action="/sessions/${s.id}" data-session-form data-session-id="${s.id}" data-dirty-form>
-          ${sessionBookingFields(s, managers, rooms, "", pmName, optionsRef)}
+          ${sessionBookingFields(s, managers, rooms, "", "", optionsRef)}
           <div class="mt-3 border-t border-border/50"></div>
           ${dirtyActionRow({ deleteFormId: `del-sess-${s.id}`, deleteLabel: "삭제", saveLabel: "세션 저장" })}
         </form>
@@ -443,42 +435,6 @@ function sessionProjectCard(sessions, { isAdmin = false, managers = [], rooms, o
         ${sessions.map((s) => sessionRow(s, { isAdmin, managers, rooms, showProject: false, optionsRef })).join("")}
       </div>
     </div>`;
-}
-
-/** 프로젝트 상세용 세션 섹션. 유형 구분 없이 항상 펼친 <section>으로 렌더(목록 + '새 세션 추가' 폼). */
-function sessionsSection({ project, rows, isAdmin, managers = [], rooms, defaultBooker = "", openId = null }) {
-  // PM(프로젝트 담당 엔지니어) — 세션 폼 우측 사이드에 읽기 전용 표기(구글 캘린더식 레이아웃, 수정은 프로젝트 탭에서).
-  // managers는 **활성만**이라 퇴사·비활성 담당자가 PM이면 여기서 못 찾는다 → 그때만 비활성 포함으로 되짚는다.
-  // 안 그러면 정보 탭은 'OOO (목록에 없음)'으로 기록을 보여주는데 세션 탭만 빈칸이 되는 비대칭이 생긴다
-  // (2026-08-02 사용자 결정 '기록은 기록이다'). 평소엔 추가 조회가 없다.
-  const pmId = Number(project.manager_id) || null;
-  const pmName = (managers.find((m) => Number(m.id) === pmId) || {}).name
-    || (pmId ? (listProjectManagers({ includeInactive: true }).find((m) => Number(m.id) === pmId) || {}).name || "" : "");
-  const roomList = resolveRooms(rooms); // 룸 1회 조회 후 폼·행에 전달(호출부가 안 넘겨도 채워짐)
-  const upcoming = rows.filter((s) => s.status !== "취소" && s.session_date >= todayYmd()).length;
-  // 연락처·회사 옵션 JSON은 페이지당 1회(공유 스크립트) — 세션 폼(행 편집+추가)마다 전체 임베드가 페이지를 불리던 것(2026-07-09~10 스케일 점검).
-  const optionsRef = isAdmin ? "pc-shared-contacts" : "";
-  const sharedOpts = isAdmin ? personComboOptionsScript(optionsRef, contactOptions()) + personComboCompanyScript("pc-company-shared", partyOptions({ role: "company" })) : "";
-  const list = rows.length
-    ? rows.map((s) => sessionRow(s, { isAdmin, managers, rooms: roomList, projectTitle: project.title, pmName, optionsRef, openId })).join("")
-    : emptyState("등록된 세션이 없습니다.");
-  const badge = rows.length ? `<span class="text-sm font-normal text-muted">${upcoming ? "예정 " + upcoming : rows.length}</span>` : "";
-  return `
-    <section class="card mt-3 space-y-3">
-      ${sharedOpts}
-      <div class="flex items-center justify-between gap-3">
-        <h2 class="font-display text-base font-semibold">세션 일정 ${badge}</h2>
-      </div>
-      <div class="space-y-2">${list}</div>
-      ${isAdmin
-        ? rows.length
-          ? `<details class="group border-t border-border pt-3">
-               <summary class="flex cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-muted hover:text-fg">${detailsChevron()} 새 세션 추가</summary>
-               <div class="mt-2">${sessionCreateForm(project, managers, roomList, defaultBooker, pmName, optionsRef)}</div>
-             </details>`
-          : `<div class="border-t border-border pt-3"><div class="mb-2 text-sm font-medium text-muted">새 세션 추가</div>${sessionCreateForm(project, managers, roomList, defaultBooker, pmName, optionsRef)}</div>`
-        : ""}
-    </section>`;
 }
 
 /** 캘린더 칩 점의 클래스 — 취소는 회색, 나머지(살아 있는 일정)는 파랑(개편 5단계 — 완료 색 구분 삭제).
@@ -643,4 +599,4 @@ function sessionCardModal(s, { canEdit = false } = {}) {
     </div>`;
 }
 
-module.exports = { timeBox, roomSelect, externalPlaceField, engineerRow, sessionProjectCard, sessionsSection, monthCalendar, sessionBookingFields, sessionCardModal, bookerOptions }; // sessionRow·sessionCreateForm은 내부 전용. sessionBookingFields는 UI 상호작용 테스트(test/ui-interactions)가 세션 폼을 단독 마운트하는 용도로만 노출.
+module.exports = { sessionBookerOptions, timeLabel, endDateOf, timeBox, roomSelect, externalPlaceField, engineerRow, sessionProjectCard, monthCalendar, sessionBookingFields, sessionCardModal, bookerOptions }; // sessionRow는 내부 전용. sessionBookingFields는 UI 상호작용 테스트(test/ui-interactions)가 세션 폼을 단독 마운트하는 용도로만 노출.

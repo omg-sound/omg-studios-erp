@@ -117,7 +117,7 @@ function init() {
       key          TEXT NOT NULL UNIQUE,                       -- 안정 식별자(기존 Vocal_Recording… / 신규 tt_xxx)
       label        TEXT NOT NULL,                              -- 표시명(예: 보컬튠)
       task_group   TEXT NOT NULL DEFAULT 'Post_Production',    -- 레거시(분류 개념 폐기 — 항상 Post_Production)
-      is_quick     INTEGER NOT NULL DEFAULT 0,                 -- 곡·콘텐츠 '빠른 추가' 버튼 노출
+      is_quick     INTEGER NOT NULL DEFAULT 0,                 -- 읽지 않는 옛 컬럼
       sort_order   INTEGER NOT NULL DEFAULT 100,
       active       INTEGER NOT NULL DEFAULT 1,
       created_at   TEXT NOT NULL DEFAULT (datetime('now'))

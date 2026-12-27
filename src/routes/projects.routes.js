@@ -2,7 +2,7 @@
 
 const express = require("express");
 const { db } = require("../db");
-const { requireAuth, requireEditor, requireBilling, requireChief, canEdit, canBill, isChief, isOwner, isStaffOrChief } = require("../auth");
+const { requireAuth, requireEditor, requireBilling, requireChief, canEdit, isChief, isOwner, isStaffOrChief } = require("../auth");
 const { config } = require("../config");
 const { asyncHandler } = require("../lib/async");
 const { logAudit } = require("../lib/audit"); // 파괴적·재무 액션 기록(fail-safe)
@@ -19,16 +19,14 @@ const {
   listProjectManagers,
   listDeliverablesForProject,
   listInvoicesForProject,
-  listInvoiceItemsForInvoice,
   listTaskGroupsForProject,
   listSessionsForProject,
-  createTasks,
   renameSong,
+  getTaskForUser,
+  listRooms,
   updateTask,
   setTaskWaived,
   deleteTask,
-  getClientFile,
-  listOrgContacts,
   hasPostprodSessionNeedingBilling,
   listBillableItems,
   createProjectRecord,
@@ -36,17 +34,15 @@ const {
 } = require("../data");
 const { layout, pageHeader, esc, formatKRW, flashBanner, errorPage, emptyState, capList, tabBar: renderTabs, searchBox } = require("../views");
 const { deliverablesSection } = require("../views.deliverables");
-const { invoicesSection, payerInfoCard } = require("../views.invoices");
-const { projectBillingSummary } = require("../views.billing");
-const { sessionsSection } = require("../views.sessions");
+const { composer } = require("../views.composer");
+const { projectSheet } = require("../views.project-sheet");
+const { withTx } = require("../lib/tx");
 const {
   newProjectMenu,
   projectListRow,
   projectTableHead,
   projectForm,
   projectMetaCard,
-  projectMetaReadonly,
-  tracksSection,
   sessionInvoicedModal,
 } = require("../views.projects");
 const { kstHms, utcStampFromKst } = require("../lib/date");
@@ -249,79 +245,44 @@ router.post("/:id/delete", requireEditor, (req, res) => {
   res.redirect("/projects?flash=deleted");
 });
 
+/**
+ * 프로젝트 한 장. `?edit=1`이면 정보 수정 폼. 옛 탭 주소(`?tab=…&open=`·`&expand=`)는 같은 화면에서 그 줄을 펼친다.
+ * `?made=s12`·`?made=t3,t4` = 방금 추가한 줄 — 표시하고, 입력 상자는 같은 종류로 이어 쓴다.
+ */
 function renderProjectDetail(req, res, p, formState = null, err = "") {
-  const editable = canEdit(req.user); // 치프/스태프/대표 편집(2026-07-07 대표 개방)
-  const showDeliverables = isStaffOrChief(req.user); // 자료 전달 탭은 치프·스태프만(대표 숨김)
-  const showInvoice = canBill(req.user); // 청구 섹션=치프·대표·스태프(청구서 발행)
-  const managers = editable ? listProjectManagers() : []; // 작업·세션 엔지니어 선택용(담당자 마스터)
-
-  const meta = editable
-    ? projectMetaCard({ ...p, ...(formState || {}) }, err, { chief: isChief(req.user) })
-    : projectMetaReadonly(p);
-
-  const desc = p.artist || p.client_name || "프로젝트";
-
-  // ── 탭: 프로젝트 / 세션 일정 / 곡·콘텐츠 / 자료 전달 / 청구(청구권자만) ──
-  // 메타 카드는 '프로젝트' 탭(첫 탭·기본). 유형 구분 없이 모든 프로젝트가 세션 일정 탭을 가진다.
-  const tabs = [{ key: "project", label: "정보" }];
-  tabs.push({ key: "sessions", label: "세션 일정" });
-  tabs.push({ key: "tracks", label: "작업" }); // 개편 2단계 — 곡 계층 제거. URL 키 tracks는 하위 호환으로 유지
-  if (showDeliverables) tabs.push({ key: "deliverables", label: "자료 전달" }); // 자료 전달은 치프·스태프만, 대표 제외
-  if (showInvoice) tabs.push({ key: "invoice", label: "청구" });
-  const validKeys = tabs.map((t) => t.key);
-  const defaultTab = "project";
-  const tab = validKeys.includes(req.query.tab) ? req.query.tab : defaultTab;
-  // 상세 안에서 탭을 눌러도 '보던 목록으로 돌아가기'(?return=)를 잃지 않게 매 탭 링크에 실어 나른다.
-  // (누락 시 탭을 한 번만 눌러도 백링크가 기본 목록 = 진행 중 탭으로 떨어진다 — 청구 상세 selfRet과 동일 규약.)
-  const ret = safePath(req.query.return);
-  const keepRet = ret ? `&return=${encodeURIComponent(ret)}` : "";
-  const tabBar = `<div class="mb-3 mt-3 flex gap-1 overflow-x-auto border-b border-border">
-      ${tabs.map((t) => `<a href="/projects/${p.id}?tab=${t.key}${keepRet}" class="shrink-0 border-b-2 px-4 py-2 text-sm ${t.key === tab ? "border-primary font-semibold text-fg" : "border-transparent text-muted hover:text-fg"}">${esc(t.label)}</a>`).join("")}
-    </div>`;
-
-  let tabContent = "";
-  if (tab === "project") {
-    tabContent = meta;
-  } else if (tab === "tracks") {
-    const bundle = listTaskGroupsForProject(req.user, p.id);
-    tabContent = tracksSection({ project: p, groups: bundle ? bundle.groups : [], isAdmin: editable, managers, expandTaskId: Number(req.query.expand) || null });
-  } else if (tab === "deliverables" && showDeliverables) {
-    const deliv = listDeliverablesForProject(req.user, p.id);
-    tabContent = deliverablesSection({ project: p, rows: deliv ? deliv.rows : [], isAdmin: editable, baseUrl: config.baseUrl, collapsed: false });
-  } else if (tab === "invoice" && showInvoice) {
-    const inv = listInvoicesForProject(req.user, p.id);
-    // 각 인보이스에 청구 항목을 붙여 청구 탭에서 펼쳐본다(입금·상태·삭제·PDF). 수정은 없음(발행=확정, 변경은 삭제 후 재발행). 프로젝트당 인보이스 소수라 N+1 무해.
-    const invoiceRows = inv
-      ? inv.rows.map((r) => {
-          const pc = r.payer_id ? getParty(r.payer_id) : null; // 청구처=payer_id(2026-07-09 감사 — 드롭된 레거시 client_id 참조로 카드가 항상 빈 값이던 회귀 수정)
-          return {
-            ...r,
-            items: (listInvoiceItemsForInvoice(req.user, r.id) || {}).rows || [],
-            // 청구처 정보(대표자·사업자번호·담당자) 카드 — 청구 탭 펼침에서 바로 확인. 프로젝트당 인보이스 소수라 N+1 무해.
-            payerCard: pc ? payerInfoCard(pc, listOrgContacts(pc.id), !!getClientFile(pc.id, "biz_license"), { compact: true, returnTo: `/projects/${p.id}?tab=invoice&open=${r.id}` }) : "",
-          };
-        })
-      : [];
-    // 청구서 만들기는 청구 대기함 하나로(개편 3단계) — 여기선 미청구 요약 + 대기함 링크만.
-    const pending = listBillableItems(req.user, { projectId: p.id });
-    const items = pending.groups.length ? pending.groups[0].items : [];
-    const needsPostprodBilling = p.internal_support ? false : hasPostprodSessionNeedingBilling(p.id);
-    const unbilledForm = projectBillingSummary({ project: p, items, postprod: needsPostprodBilling });
-    const liveCount = items.filter((i) => !i.waived).length;
-    tabContent = invoicesSection({ project: p, rows: invoiceRows, isAdmin: showInvoice, collapsed: false, unbilledForm, unbilledCount: liveCount + (needsPostprodBilling ? 1 : 0), openId: Number(req.query.open) || null });
-  } else {
-    const sessionBundle2 = listSessionsForProject(req.user, p.id);
-    tabContent = sessionsSection({ project: p, rows: sessionBundle2 ? sessionBundle2.rows : [], isAdmin: editable, managers, defaultBooker: String((getManagerByUserId(req.user.id) || {}).id || ""), openId: Number(req.query.open) || null });
+  const back = { href: safePath(req.query.return) || "/projects", label: "프로젝트" };
+  const send = (body, sheet) => res.send(layout({ title: p.title, user: req.user, current: "/projects", body: flashBanner(req.query) + body, sheet, recent: { cat: "프로젝트", label: p.title, href: `/projects/${p.id}` } }));
+  if (formState || (req.query.edit === "1" && canEdit(req.user))) {
+    return send(pageHeader({ title: p.title, back: { href: `/projects/${p.id}`, label: p.title } }) + projectMetaCard({ ...p, ...(formState || {}) }, err, { chief: isChief(req.user) }), false);
   }
-
-  const errorModal = req.query.error === "session_invoiced" ? sessionInvoicedModal(p.id) : "";
-  const body = [flashBanner(req.query), errorModal, pageHeader({ title: p.title, desc, back: { href: safePath(req.query.return) || "/projects", label: "프로젝트" } }), tabBar, tabContent].join("\n");
-  res.send(layout({ title: p.title, user: req.user, current: "/projects", body, recent: { cat: "프로젝트", label: p.title, href: `/projects/${p.id}` } }));
+  const managers = listProjectManagers();
+  const rooms = listRooms({ bookableOnly: true });
+  const made = new Set(String(req.query.made || "").split(",").filter((k) => /^[st]\d+$/.test(k)));
+  const tab = String(req.query.tab || "");
+  const billable = listBillableItems(req.user, { projectId: p.id, showWaived: true });
+  const canDeliver = isStaffOrChief(req.user); // 자료 전달은 대표에게 숨김
+  const files = canDeliver ? listDeliverablesForProject(req.user, p.id).rows : [];
+  send((req.query.error === "session_invoiced" ? sessionInvoicedModal(p.id) : "") + projectSheet({
+    project: p,
+    back,
+    sessions: listSessionsForProject(req.user, p.id).rows,
+    tasks: listTaskGroupsForProject(req.user, p.id).groups.flatMap((g) => g.tasks),
+    billable: billable.groups.length ? billable.groups[0].items : [],
+    postprod: !p.internal_support && hasPostprodSessionNeedingBilling(p.id),
+    invoices: listInvoicesForProject(req.user, p.id).rows,
+    managers,
+    rooms,
+    composer: composer({ managers, rooms, me: (getManagerByUserId(req.user.id) || {}).id || null, project: p, kind: tab === "tracks" || [...made].some((k) => k[0] === "t") ? "task" : "session", ret: `/projects/${p.id}` }),
+    open: { session: tab === "sessions" ? Number(req.query.open) : 0, task: tab === "tracks" ? Number(req.query.expand) : 0 },
+    made,
+    deliverables: files.length || (canDeliver && tab === "deliverables") ? deliverablesSection({ project: p, rows: files, isAdmin: true, baseUrl: config.baseUrl }) : "",
+    canDeliver,
+  }), true);
 }
 
 // ── 예전 수정 URL은 상세 편집 화면으로 정규화 ──
 router.get("/:id/edit", requireEditor, (req, res) => {
-  res.redirect(`/projects/${Number(req.params.id)}`);
+  res.redirect(`/projects/${Number(req.params.id)}?edit=1`);
 });
 
 // 청구처 발행 정보 인라인 저장(청구 폼의 경고 아래 입력) — 회사=사업자등록번호, 개인=현금영수증 정보. requireBilling.
@@ -371,29 +332,17 @@ router.post("/:id", requireEditor, (req, res) => {
   res.redirect(`/projects/${id}?flash=saved`);
 });
 
-// ── 작업 추가(개편 2단계 — 프로젝트에 바로). 곡명 칸의 줄마다 작업 하나(옛 '곡 일괄 추가' 대체, 한 트랜잭션) ──
-router.post("/:id/tasks", requireEditor, (req, res) => {
-  const tasks = createTasks(req.user, Number(req.params.id), req.body);
-  if (!tasks) return res.status(404).send(errorPage({ code: 404, title: "프로젝트를 찾을 수 없습니다", message: "삭제되었거나 주소가 잘못되었습니다.", user: req.user }));
-  const one = tasks.length === 1 ? tasks[0] : null; // 1건이면 그 작업을 펼쳐 바로 담당·단가를 고칠 수 있게
-  res.redirect(`/projects/${req.params.id}?tab=tracks&flash=added${one ? `&expand=${one.id}#task-${one.id}` : ""}`);
-});
-
-// ── 곡 이름 바꾸기 — 같은 곡명의 미청구 작업을 한 번에(곡 묶음 머리글). 청구된 작업은 스냅샷 잠금이라 그대로 ──
-router.post("/:id/songs/rename", requireEditor, (req, res) => {
-  const r = renameSong(req.user, Number(req.params.id), req.body.from, req.body.to);
-  if (!r) return res.status(404).send(errorPage({ code: 404, title: "프로젝트를 찾을 수 없습니다", message: "삭제되었거나 주소가 잘못되었습니다.", user: req.user }));
-  const notice = r.locked
-    ? `&notice=${encodeURIComponent(`이미 청구된 작업 ${r.locked}건은 옛 이름 그대로입니다(청구서 기록 보존).`)}&notice_warn=1`
-    : "&flash=saved";
-  res.redirect(`/projects/${r.project_id}?tab=tracks${notice}`);
-});
-
 router.post("/tasks/:taskId", requireEditor, (req, res) => {
   try {
-    const task = updateTask(req.user, Number(req.params.taskId), req.body);
+    const before = getTaskForUser(req.user, Number(req.params.taskId));
+    const task = withTx(() => {
+      const t = updateTask(req.user, Number(req.params.taskId), req.body);
+      // 곡 이름을 고치면 같은 곡의 다른 미청구 작업도 함께(체크했을 때). 청구된 작업은 그대로 둔다.
+      if (t && req.body.song_all === "1" && t.song_title !== before.song_title) renameSong(req.user, t.project_id, before.song_title, t.song_title);
+      return t;
+    });
     if (!task) return res.status(404).send(errorPage({ code: 404, title: "작업을 찾을 수 없습니다", message: "삭제되었거나 주소가 잘못되었습니다.", user: req.user }));
-    res.redirect(`/projects/${task.project_id}?tab=tracks&flash=saved`);
+    res.redirect(`/projects/${task.project_id}?tab=tracks&expand=${task.id}&flash=saved`);
   } catch (e) {
     if (e.message === "TASK_LOCKED") return res.status(400).send(errorPage({ code: 400, title: "수정 불가", message: "이미 청구된 작업은 수정할 수 없습니다.", user: req.user }));
     throw e;

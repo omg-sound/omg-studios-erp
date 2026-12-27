@@ -23,7 +23,7 @@
 - `task_types(key UNIQUE, label, task_group[레거시·분류 폐기], is_quick, sort_order, active)` — **작업 종류 카탈로그**
   (후반작업). config `TASK_TYPES`를 `task_types_seed_v1` 게이트로 1회 시드 후 DB가 단일 진실원천(기존 9 key 보존, 신규=`tt_…`).
   `track_tasks.task_type`이 이 key를 문자열로 보관(FK 아님). 라벨 해석은 모듈 캐시(`taskTypeLabel`, 쓰기 시 무효화).
-  `is_quick`=빠른추가 버튼 노출. 삭제-only(강제), `/settings?s=tasks`에서 CRUD. (`unit_price`·`billing_type`·`price_type`은 개편 4단계에서 삭제 — 작업 금액은 청구서에서 쓴다.)
+  `is_quick`은 읽지 않는 옛 컬럼. 삭제-only(강제), `/settings?s=tasks`에서 CRUD. (`unit_price`·`billing_type`·`price_type`은 개편 4단계에서 삭제 — 작업 금액은 청구서에서 쓴다.)
 - `project_service_items(key UNIQUE, label, active, created_at)` — 레거시(구 services JSON 라벨 호환). **관리 UI·시드 폐기**(작업 종류 카탈로그가 대체), 테이블만 잔존.
 - `project_contacts(project_id→projects CASCADE, party_id→parties CASCADE, created_at, PRIMARY KEY(project_id, party_id))` — **프로젝트 고객측 담당자 다대다**(2026-07-11, 여러 명 칩·project_artists 패턴). `projects.contact_party_id`=첫(대표, 청구처 파생·관계자 탭·표시 호환), 전체=이 테이블. `setProjectContacts`/`listProjectContacts`(src/data/projects.js), 1회 백필 `project_contacts_backfill_v1`(기존 contact_party_id 복사). `listProjectsForParty`·`ASSOCIATE_ROLE_SUBQUERY`가 UNION해 각 담당자 상세·관계자 탭에 전원 반영. 인덱스 `idx_project_contacts_party`.
 - `project_artists(project_id→projects CASCADE, party_id→parties CASCADE, PRIMARY KEY(project_id, party_id))` — **프로젝트 아티스트 다대다**(2026-07-05, 콤마로 여러 명). `projects.artist` TEXT=콤마 표시 목록, `projects.artist_id`=첫(대표) 아티스트(청구처 파생·호환), 전체 목록은 이 테이블(각 아티스트 상세 '연결 프로젝트' 매칭 `listProjectsForParty`). `setProjectArtists`/`listProjectArtists`(src/data/projects.js), 1회 백필 `project_artists_backfill_v1`(기존 artist_id 복사).

@@ -49,8 +49,8 @@ const { renderInvoicePdf } = require("../invoice-pdf");
 const router = express.Router();
 
 /**
- * 변경 후 복귀 경로: 폼이 보낸 return(프로젝트 청구 탭)이 안전하면 그쪽, 아니면 fallback(청구 상세).
- * extra(예: {open: newId})를 쿼리에 덧붙이고 flash로 마무리. 프로젝트 청구 탭 인라인 경험 복귀용.
+ * 변경 후 복귀 경로: 폼이 보낸 return이 안전하면 그쪽, 아니면 fallback(청구 상세).
+ * extra(예: {open: newId})를 쿼리에 덧붙이고 flash로 마무리.
  */
 function returnTo(req, fallback, flash, extra) {
   let path = safePath(req.body && req.body.return) || fallback;
@@ -209,8 +209,9 @@ const COMPOSE_ERRORS = {
 };
 /** 작성 화면 렌더 — 처음(대기함에서 고른 키) 또는 오류로 되돌릴 때(제출한 줄·값 그대로). */
 function renderCompose(req, res, { lines, projects, values = {}, month = "", error = "", skipped = 0, status = 200 }) {
+  const ret = safePath(req.method === "POST" ? req.body.return : req.query.return) || "";
   const refs = lastAmounts(Number(values.client_id) || Number(values.payer_contact_id), lines);
-  res.status(status).send(layout({ title: "청구서 작성", user: req.user, current: "/invoices/inbox", body: composePage({ lines, projects, values, month, refs, error, skipped }) }));
+  res.status(status).send(layout({ title: "청구서 작성", user: req.user, current: "/invoices/inbox", body: composePage({ lines, projects, values, month, refs, error, skipped, ret }) }));
 }
 
 router.get("/new", requireBilling, (req, res) => {
@@ -239,7 +240,7 @@ router.post("/", requireBilling, (req, res) => {
     notifyInvoiceIssued(inv); // 발행 알림(fail-safe·비차단)
     logAudit(req.user, "invoice.create", `#${inv.id} ${inv.title || ""} ${formatKRW(inv.amount || 0)}`);
     const month = cleanMonth(b.month);
-    res.redirect(`/invoices/${inv.id}?flash=created${month ? `&draft=${month}` : ""}`);
+    res.redirect(`/invoices/${inv.id}?flash=created${month ? `&draft=${month}` : ""}${safePath(b.return) ? `&return=${encodeURIComponent(b.return)}` : ""}`);
   } catch (e) {
     if (!COMPOSE_ERRORS[e.message]) throw e; // 알 수 없는 오류는 전역 핸들러로(검증 실패로 위장 방지)
     // 입력을 잃지 않게 같은 화면으로 되돌린다 — 대기함 항목 줄은 프로젝트(추천 칩)를 다시 찾는다.
@@ -362,7 +363,7 @@ router.get("/", requireBilling, (req, res) => {
     ? `${invoicer ? bulkBar : ""}<div class="inv-table-wrap overflow-hidden rounded-lg border border-border/50 bg-surface">${invoiceTable(shown, { isInvoicer: invoicer, ret, filterList: true })}</div>${cap.more}`
     : q
       ? emptyState(`"${esc(q)}" 검색 결과가 없습니다.`, { card: true })
-      : emptyState("청구 내역이 없습니다. 청구는 프로젝트의 청구 탭에서 생성합니다.", { card: true });
+      : emptyState("청구 내역이 없습니다.", { card: true });
 
   // 상단 개요 3장(2026-07-18 사용자 요청): 미수금 합계 · 이번 달 발행액 · 올해 발행액. 탭(건수)과 안 겹치게 금액만.
   // '발행액'=발행(청구) 기준 발생주의(입금 아님·부가세 포함) — 매출(공급가·VAT 제외)은 매출 화면 전용(2026-07-19).
@@ -464,7 +465,7 @@ router.get("/:id", requireBilling, (req, res) => {
   const body = `
     ${flashBanner(req.query)}
     ${cleanMonth(req.query.draft) ? nextDraftBanner(listBillingDrafts(req.user, { month: req.query.draft })) : ""}
-    ${pageHeader({ title: inv.title, back: { href: backHref, label: "청구" } })}
+    ${pageHeader({ title: inv.title, back: { href: backHref, label: backHref.startsWith("/projects/") ? "프로젝트" : "청구" } })}
     ${payerCard}
     <div class="card mt-3">
       <div class="border-b border-border pb-1">

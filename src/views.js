@@ -266,8 +266,8 @@ const FONT_LINKS = `<link rel="preconnect" href="https://cdn.jsdelivr.net" cross
  * @param {{title:string, user?:object, current?:string, body:string, full?:boolean}} opts
  */
 // 틀 = 회색 왼쪽 메뉴(고정) + 얇은 상단 줄 + 본문. 메뉴·상단 줄의 위치는 모든 화면이 같다.
-//   wide=true → 목록·표·캘린더(전체 폭) / 기본 → 폼·상세(읽기 폭, 가운데).
-function layout({ title, user, current = "", body, wide = false, recent = null }) {
+//   wide=true → 목록·표·캘린더(전체 폭) / sheet=true → 본문 + 오른쪽 정보 열 / 기본 → 폼·상세(읽기 폭, 가운데).
+function layout({ title, user, current = "", body, wide = false, sheet = false, recent = null }) {
   const crumb = user ? topCrumb({ title, current, body }) : null;
   // <html>에 data-theme를 **서버가 첫 페인트에** 렌더(FOUC 방지, 2026-07-21 사용자 리포트 '다크 모드 깜빡').
   // 값은 쿠키(app.js·theme-init.js가 기록)에서 요청 컨텍스트로 온다. 쿠키 없으면 테마 미설정(=OS 추종).
@@ -323,7 +323,7 @@ function layout({ title, user, current = "", body, wide = false, recent = null }
         ${crumb.html}
         <a href="/search" class="-mr-2 ml-auto rounded-lg p-2 active:bg-fg/10 sm:hidden" aria-label="검색">${icon("search")}</a>
       </header>
-      <main class="mx-auto w-full ${wide ? "max-w-wide" : "max-w-form"} px-4 py-6 sm:px-6">
+      <main class="mx-auto w-full ${wide ? "max-w-wide" : sheet ? "max-w-sheet" : "max-w-form"} px-4 py-6 sm:px-6">
         ${recent ? `<span data-recent-item="${esc(JSON.stringify(recent))}" hidden></span>` : ""}
         ${crumb.body}
       </main>

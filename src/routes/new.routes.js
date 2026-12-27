@@ -148,8 +148,8 @@ router.post("/", requireEditor, asyncHandler(async (req, res) => {
     return sessionInputError(e, res, req.user); // 겹침·날짜 누락 등 세션 오류 화면(그 밖은 다시 던짐)
   }
 
-  // 입력 상자(오늘)에서 추가 — 무엇이 만들어졌는지 그 화면에서 보여 준다.
-  const made = ret === "/" ? `made=${type === "task" ? created.map((t) => `t${t.id}`).join(",") : `s${created.id}`}&` : "";
+  // 입력 상자(오늘·프로젝트)에서 추가 — 무엇이 만들어졌는지 그 화면에서 보여 준다.
+  const made = ret === "/" || /^\/projects\/\d+$/.test(ret) ? `made=${type === "task" ? created.map((t) => `t${t.id}`).join(",") : `s${created.id}`}&` : "";
   const withParam = (path, kv) => path + (path.includes("?") ? "&" : "?") + kv;
   if (type === "task") {
     return res.redirect(withParam(ret || `/projects/${projectId}?tab=tracks`, `${made}flash=added`));
