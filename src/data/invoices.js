@@ -440,14 +440,14 @@ function listBillableItems(_user, f = {}) {
   for (const s of sessions) {
     const g = byId.get(s.pid);
     g.items.push({
-      kind: "session", id: s.id, key: `s${s.id}`, date: s.session_date, future: s.session_date > today, waived: !!s.waived,
+      kind: "session", id: s.id, key: `s${s.id}`, date: s.session_date, sortDate: s.session_date, future: s.session_date > today, waived: !!s.waived,
       label: sessionLineLabel(s, g.project.artist), time: [s.start_time, s.end_time].filter(Boolean).join("–"),
     });
   }
   for (const t of tasks) {
     const g = byId.get(t.pid);
     g.items.push({
-      kind: "task", id: t.id, key: `t${t.id}`, date: t.work_date || null, future: false, waived: !!t.waived,
+      kind: "task", id: t.id, key: `t${t.id}`, date: t.work_date || null, sortDate: t.work_date || String(t.created_at || "").slice(0, 10), undated: !t.work_date, future: false, waived: !!t.waived,
       label: taskLineLabel(t, g.project.title), time: "", engineer: t.engineer_name || "",
     });
   }
@@ -578,7 +578,7 @@ function buildInvoiceDraft(user, o = {}) {
   const onlyProject = pids.length === 1 ? d.prepare("SELECT * FROM projects WHERE id = ?").get(pids[0]) : null;
   // 제목 기본값: 한 프로젝트면 '{프로젝트} 청구', 여러(또는 자유 줄만)면 '{청구처} {M}월 청구'.
   const title = String(o.title || "").trim()
-    || (onlyProject ? `${onlyProject.title} 청구` : `${payerDisplayName(payer)} ${Number(issued.slice(5, 7))}월 청구`);
+    || (onlyProject ? `${onlyProject.title} 청구` : `${payerDisplayName(payer)} ${Number((o.titleMonth || issued).slice(5, 7))}월 청구`); // titleMonth = 초안의 달(1월에 발행하는 12월분)
   // 정렬 = 세션(날짜순) → 작업(곡 묶음 순서 = 입력 순서) → 자유 줄(입력 순서). 읽기 경로 ITEM_ORDER_SQL과 같은 유형 우선순위.
   const rank = (it) => (it.session_id ? 0 : it.task_id ? 1 : 2);
   const ordered = items
@@ -880,6 +880,7 @@ module.exports = {
   refreshedPayerSnapshot,
   payerDocMeta,
   payerDocMissing,
+  payerDisplayName,
   invoiceIsSettled,
   deleteInvoice,
   listInvoices,

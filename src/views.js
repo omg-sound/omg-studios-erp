@@ -793,12 +793,13 @@ function payerCombo({ selectedId = null, clientOptions = [], contactOptions = []
   ];
   const json = JSON.stringify(items).replace(/</g, "\\u003c");
   // 미리 선택된 입력칸 값도 드롭다운 항목과 동일 형식(우리 용어 + 소속)으로 — raw kind('person') 노출 방지.
-  const selItem = sel ? items.find((it) => Number(it.cid) === Number(sel.id)) : null;
+  // 업체·아티스트가 아닌 사람(담당자)이 청구처인 경우도 미리 선택한다(개편 6단계 — 초안의 청구처·오류로 되돌아온 화면).
+  const selItem = selectedId ? items.find((it) => Number(it.cid || it.pid) === Number(selectedId)) : null;
   const selLabel = selItem ? (selItem.sub ? `${selItem.label} · ${selItem.sub}` : selItem.label) : "";
   return `
     <div data-picker-combo>
       <input type="hidden" name="client_id" value="${sel ? sel.id : ""}" data-pk-cid />
-      <input type="hidden" name="payer_contact_id" value="" data-pk-pid />
+      <input type="hidden" name="payer_contact_id" value="${selItem && !sel ? selItem.pid : ""}" data-pk-pid />
       <div class="relative">
         <input class="input pr-9" type="text" data-pk-input autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list"
           placeholder="청구처 검색…" value="${esc(selLabel)}" aria-label="청구처 검색" />

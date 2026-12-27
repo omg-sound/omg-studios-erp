@@ -24,13 +24,18 @@ const {
   ensureInvoiceNumber,
   recomputePaid,
   listBillableItems,
+  listBillingDrafts,
+  lastAmounts,
+  defaultDraftMonth,
+  cleanMonth,
+  shiftMonth,
   composeLinesForKeys,
   createInvoice,
   invoicePreviewDraft,
   getProjectForUser,
   projectsForInvoice,
 } = require("../data");
-const { inboxPage, composePage, billingTabs, invoicePreviewErrorPage } = require("../views.billing");
+const { inboxPage, draftsPage, nextDraftBanner, composePage, billingTabs, invoicePreviewErrorPage } = require("../views.billing");
 const { parseMoney } = require("../lib/forms");
 const { notifyInvoiceIssued } = require("../notify");
 const { layout, pageHeader, esc, formatKRW, flashBanner, errorPage, emptyState, capList, filterChips, searchBox, copyable, dateCombo } = require("../views");
@@ -142,8 +147,18 @@ function inboxFilters(q) {
     projectId: Number(q.project) || null,
   };
 }
+// 보기 = 청구처별 초안(기본, 개편 6단계) | 프로젝트별. 프로젝트별에만 있는 조건(프로젝트·기간·지난 일정만)이 실린 링크는 프로젝트별로.
 router.get("/inbox", requireBilling, (req, res) => {
   const filters = inboxFilters(req.query);
+  const byProject = req.query.view === "project" || (req.query.view !== "payer" && !!(filters.projectId || filters.from || filters.to || filters.pastOnly));
+  if (!byProject) {
+    const thisMonth = todayYmd().slice(0, 7);
+    const asked = cleanMonth(req.query.month);
+    const month = asked && asked <= thisMonth ? asked : defaultDraftMonth();
+    const drafts = listBillingDrafts(req.user, { month, q: filters.q, showWaived: filters.showWaived });
+    const body = draftsPage({ ...drafts, filters, ret: safePath(req.originalUrl) || "/invoices/inbox", prevMonth: shiftMonth(month, -1), nextMonth: month < thisMonth ? shiftMonth(month, 1) : "" });
+    return res.send(layout({ title: "청구 대기", user: req.user, current: "/invoices/inbox", body: flashBanner(req.query) + body }));
+  }
   const r = listBillableItems(req.user, filters);
   const ret = safePath(req.originalUrl) || "/invoices/inbox";
   res.send(layout({ title: "청구 대기", user: req.user, current: "/invoices/inbox", body: flashBanner(req.query) + inboxPage({ ...r, filters, ret }) }));
@@ -170,6 +185,7 @@ function composeOpts(b) {
   return {
     payerId: (b.client_id ? Number(b.client_id) : null) || (b.payer_contact_id ? Number(b.payer_contact_id) : null),
     title: b.title,
+    titleMonth: cleanMonth(b.month),
     issueDate,
     discount: parseMoney(b.discount_amount),
     discountPct: b.discount_pct,
@@ -192,14 +208,26 @@ const COMPOSE_ERRORS = {
   PAYER_EMAIL_INVALID: "세금계산서 발행 이메일 형식이 올바르지 않습니다. (예: name@example.com)",
 };
 /** 작성 화면 렌더 — 처음(대기함에서 고른 키) 또는 오류로 되돌릴 때(제출한 줄·값 그대로). */
-function renderCompose(req, res, { lines, projects, values = {}, error = "", skipped = 0, status = 200 }) {
-  res.status(status).send(layout({ title: "청구서 작성", user: req.user, current: "/invoices/inbox", body: composePage({ lines, projects, values, error, skipped }) }));
+function renderCompose(req, res, { lines, projects, values = {}, month = "", error = "", skipped = 0, status = 200 }) {
+  const refs = lastAmounts(Number(values.client_id) || Number(values.payer_contact_id), lines);
+  res.status(status).send(layout({ title: "청구서 작성", user: req.user, current: "/invoices/inbox", body: composePage({ lines, projects, values, month, refs, error, skipped }) }));
 }
 
 router.get("/new", requireBilling, (req, res) => {
   const { lines, projects, skipped } = composeLinesForKeys(req.query.items);
-  if (!lines.length) return res.redirect("/invoices/inbox?notice=" + encodeURIComponent("청구할 항목을 하나 이상 고르세요.") + "&notice_warn=1");
-  renderCompose(req, res, { lines, projects, skipped });
+  if (!lines.length) return res.redirect(`/invoices/inbox?view=${cleanMonth(req.query.month) ? `payer&month=${cleanMonth(req.query.month)}` : "project"}&notice=` + encodeURIComponent("청구할 항목이 없습니다. 이미 청구됐거나 고른 항목이 없어요.") + "&notice_warn=1");
+  // payer = 초안 카드에 적힌 청구처. 그 카드를 보고 연 것이 '고른 것'이다(2026-12-27 사용자 결정) — 카드 밖에서는 여전히 미리 고르지 않는다.
+  const payer = Number(req.query.payer) ? getParty(Number(req.query.payer)) : null;
+  renderCompose(req, res, { lines, projects, skipped, month: cleanMonth(req.query.month), values: payer ? { client_id: payer.id } : {} });
+});
+
+// 작성 화면에서 청구처를 바꾸면 참고 금액도 그 청구처 것으로(JSON). items = 's12,t34'.
+router.get("/last-amounts", requireBilling, (req, res) => {
+  const lines = String(req.query.items || "").split(",").slice(0, 300)
+    .map((k) => /^([st])(\d+)$/.exec(k)).filter(Boolean)
+    .map((m) => ({ kind: m[1] === "s" ? "session" : "task", id: Number(m[2]) }));
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(lastAmounts(Number(req.query.payer), lines));
 });
 
 router.post("/", requireBilling, (req, res) => {
@@ -210,7 +238,8 @@ router.post("/", requireBilling, (req, res) => {
     if (!inv) return res.status(403).send(errorPage({ code: 403, title: "권한이 없습니다", message: "청구서를 만들 권한이 없습니다.", user: req.user }));
     notifyInvoiceIssued(inv); // 발행 알림(fail-safe·비차단)
     logAudit(req.user, "invoice.create", `#${inv.id} ${inv.title || ""} ${formatKRW(inv.amount || 0)}`);
-    res.redirect(`/invoices/${inv.id}?flash=created`);
+    const month = cleanMonth(b.month);
+    res.redirect(`/invoices/${inv.id}?flash=created${month ? `&draft=${month}` : ""}`);
   } catch (e) {
     if (!COMPOSE_ERRORS[e.message]) throw e; // 알 수 없는 오류는 전역 핸들러로(검증 실패로 위장 방지)
     // 입력을 잃지 않게 같은 화면으로 되돌린다 — 대기함 항목 줄은 프로젝트(추천 칩)를 다시 찾는다.
@@ -225,7 +254,7 @@ router.post("/", requireBilling, (req, res) => {
         return r ? { ...r, description: l.description, amount: l.amount } : null;
       })
       .filter(Boolean);
-    renderCompose(req, res, { lines, projects: ref.projects, values: b, error: COMPOSE_ERRORS[e.message], status: 400 });
+    renderCompose(req, res, { lines, projects: ref.projects, values: b, month: cleanMonth(b.month), error: COMPOSE_ERRORS[e.message], status: 400 });
   }
 });
 
@@ -436,6 +465,7 @@ router.get("/:id", requireBilling, (req, res) => {
   // 통합 카드(청구번호 → 발행일 → 프로젝트 → 청구 항목 → 소계·할인·VAT·총액[영수증식 아래 합산] → PDF·처리) → 메모 → 삭제.
   const body = `
     ${flashBanner(req.query)}
+    ${cleanMonth(req.query.draft) ? nextDraftBanner(listBillingDrafts(req.user, { month: req.query.draft })) : ""}
     ${pageHeader({ title: inv.title, back: { href: backHref, label: "청구" } })}
     ${payerCard}
     <div class="card mt-3">

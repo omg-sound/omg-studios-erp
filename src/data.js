@@ -25,6 +25,7 @@ const parties = require("./data/parties"); // 당사자(사람·조직·그룹) 
 const projects = require("./data/projects"); // 프로젝트
 const projectWrite = require("./data/project-write"); // 프로젝트 생성·수정(개편 1단계 — /projects·/new 공용)
 const tracks = require("./data/tracks"); // 트랙/작업 CRUD
+const billingDrafts = require("./data/billing-drafts"); // 청구처별 초안·청구처 추정·참고 금액(개편 6단계)
 const invoicesMod = require("./data/invoices"); // 청구(금액 파생·채번·초안/생성/삭제·목록/통계)
 const dashboard = require("./data/dashboard"); // 대시보드 통계
 const sessions = require("./data/sessions"); // 세션(스튜디오 일정)
@@ -51,6 +52,7 @@ module.exports = {
   ...projectWrite, // src/data/project-write.js — createProjectRecord·updateProjectRecord·findProjectsByTitle
   ...projects, // src/data/projects.js (distinctProjectFields·listProjects·getProjectForUser·deleteProject)
   ...tracks, // src/data/tracks.js
+  ...billingDrafts, // src/data/billing-drafts.js
   ...invoicesMod, // src/data/invoices.js (nextInvoiceNumber·computeInvoiceDraft 내부전용 제외)
   ...dashboard, // src/data/dashboard.js
   ...deliverables, // src/data/deliverables.js

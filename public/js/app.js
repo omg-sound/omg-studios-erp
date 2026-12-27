@@ -3597,6 +3597,26 @@ document.addEventListener("click", function (e) {
   refresh();
 })();
 
+// 청구처별 초안(개편 6단계): 카드마다 독립 폼 — 전부 체크된 채 시작하고, 덜 골랐을 때만 '3/7건 선택'을 보인다.
+(function () {
+  "use strict";
+  Array.prototype.forEach.call(document.querySelectorAll("[data-draft-form]"), function (form) {
+    var tag = form.querySelector("[data-draft-count]");
+    function refresh() {
+      var all = form.querySelectorAll("[data-inbox-item]"), n = 0;
+      Array.prototype.forEach.call(all, function (cb) { if (cb.checked) n++; });
+      if (tag) tag.textContent = n === all.length ? "" : n + "/" + all.length + "건 선택";
+      return n;
+    }
+    form.addEventListener("change", refresh);
+    form.addEventListener("submit", function (e) {
+      if (e.submitter && e.submitter.getAttribute && e.submitter.getAttribute("formaction")) return; // 청구 안 함·되돌리기
+      if (!refresh()) { e.preventDefault(); if (window.__toast) window.__toast("청구할 항목을 하나 이상 고르세요."); }
+    });
+    refresh(); // 뒤로 가기로 돌아오면 브라우저가 체크 상태를 되살린다
+  });
+})();
+
 // 청구서 작성(개편 3단계): 줄 추가·빼기 + 공급가·할인·VAT·총액 실시간 + 0원(빈 금액) 줄 확인.
 // 서버가 같은 규칙으로 다시 계산·검증한다(이 화면은 미리보기일 뿐 — JS가 꺼져도 발행은 정확하다).
 (function () {
@@ -3690,7 +3710,17 @@ document.addEventListener("click", function (e) {
     var k = row.querySelector('input[name="line_kind"]'), id = row.querySelector('input[name="line_id"]');
     if (k && k.value !== "free" && id) sig.push(k.value + id.value);
   });
-  var KEY = "invcompose:" + (sig.sort().join(",") || "free");
+  // 초안에서 열었으면 '달+청구처'로 저장한다 — 그 사이 항목이 늘어도 적던 금액이 남게(개편 6단계).
+  var draftKey = form.getAttribute("data-draft-key");
+  var ITEMS_KEY = "invcompose:" + (sig.sort().join(",") || "free");
+  var KEY = draftKey ? "invcompose:draft:" + draftKey : ITEMS_KEY;
+  var removed = {}; // 이 화면에서 뺀 줄 — 복원 때 '뺀 줄'과 '새로 생긴 줄'을 구분한다(초안만)
+  function trackRemoved() {
+    var now = {};
+    Array.prototype.forEach.call(lines(), function (row) { now[lineVal(row, "line_kind") + lineVal(row, "line_id")] = 1; });
+    sig.forEach(function (k) { if (!now[k]) removed[k] = 1; });
+    return Object.keys(removed).sort();
+  }
   function lineVal(row, name) { var el = row.querySelector('[name="' + name + '"]'); return el ? el.value : ""; }
   function snapshot() {
     var p = null;
@@ -3705,7 +3735,7 @@ document.addEventListener("click", function (e) {
     });
     return {
       p: p, t: titleEl ? titleEl.value : "", da: disc ? disc.value : "", dp: pct ? pct.value : "",
-      vat: vat ? !!vat.checked : true, pe: pemail ? pemail.value : "", pes: pemailSet ? pemailSet.value : "0", l: ls
+      vat: vat ? !!vat.checked : true, pe: pemail ? pemail.value : "", pes: pemailSet ? pemailSet.value : "0", l: ls, rm: draftKey ? trackRemoved() : undefined
     };
   }
   var initial = null;
@@ -3722,6 +3752,15 @@ document.addEventListener("click", function (e) {
 
   var saved = null;
   try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (_e) { saved = null; }
+  if (draftKey) {
+    // 저장본의 항목이 지금 하나도 없으면 이미 다른 길로 청구된 옛 초안이다 — 계약금 같은 자유 줄이 되살아나 두 번 청구되지 않게 버린다.
+    var fresh = function (s) {
+      return s && Array.isArray(s.l) && (s.l.some(function (x) { return x.k !== "free" && sig.indexOf(x.k + x.i) >= 0; }) || (s.rm || []).some(function (k) { return sig.indexOf(k) >= 0; }));
+    };
+    if (saved && !fresh(saved)) { saved = null; try { localStorage.removeItem(KEY); } catch (_e) {} }
+    // 같은 항목을 프로젝트별(또는 초안 기능 이전)에서 쓰다 만 저장본이 있으면 이어 쓴다.
+    if (!saved) { try { saved = JSON.parse(localStorage.getItem(ITEMS_KEY) || "null"); } catch (_e) { saved = null; } }
+  }
   initial = JSON.stringify(snapshot()); // 복원 전 모습 = 서버가 준 기본값
   if (saved && typeof saved === "object" && Array.isArray(saved.l)) {
     if (saved.p && payer && payer.__pkSet) payer.__pkSet(saved.p);
@@ -3737,7 +3776,11 @@ document.addEventListener("click", function (e) {
       var k = lineVal(row, "line_kind"), id = lineVal(row, "line_id");
       if (k === "free") { if (row.parentNode) row.parentNode.removeChild(row); return; }
       var s = byKey[k + id];
-      if (!s) { if (row.parentNode) row.parentNode.removeChild(row); return; }
+      if (!s) {
+        if (draftKey && (saved.rm || []).indexOf(k + id) < 0) return; // 저장한 뒤 새로 생긴 항목 — 빈 금액으로 남긴다
+        if (row.parentNode) row.parentNode.removeChild(row);
+        return;
+      }
       var d = row.querySelector('input[name="line_desc"]'), a = row.querySelector('input[name="line_amount"]');
       if (d) d.value = s.t; if (a) a.value = s.a;
     });
@@ -3758,6 +3801,18 @@ document.addEventListener("click", function (e) {
       }
     }
     if (window.__toast) window.__toast("작성 중이던 내용을 불러왔습니다.");
+    // 뺀 줄·고친 내용을 되돌릴 길 — 저장본을 버리고 서버가 준 처음 모습으로.
+    var reset = form.querySelector("[data-compose-reset]");
+    if (reset) {
+      reset.classList.remove("hidden");
+      reset.addEventListener("click", function () {
+        if (!window.confirm("적어 둔 내용을 지우고 처음부터 다시 쓸까요?")) return;
+        if (saveT) clearTimeout(saveT);
+        saveT = null;
+        try { localStorage.removeItem(KEY); localStorage.removeItem(ITEMS_KEY); } catch (_e) {}
+        window.location.reload();
+      });
+    }
   }
   form.addEventListener("input", schedule);
   form.addEventListener("change", schedule);
@@ -3772,7 +3827,53 @@ document.addEventListener("click", function (e) {
     // saveT를 비워야 이동 직전 pagehide가 다시 저장하지 않는다.
     if (saveT) clearTimeout(saveT);
     saveT = null;
-    try { localStorage.removeItem(KEY); } catch (_e) {}
+    try { localStorage.removeItem(KEY); localStorage.removeItem(ITEMS_KEY); } catch (_e) {}
   });
+
+  // ── 참고 금액(개편 6단계) — 누르면 그 줄 금액칸에. 청구처를 바꾸면 그 청구처의 지난 금액으로 다시 받는다. ──
+  form.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-last-fill]");
+    if (!b) return;
+    var row = b.closest("[data-compose-line]"), a = row && row.querySelector("[data-compose-amount]");
+    if (!a) return;
+    a.value = num(b.getAttribute("data-last-fill")).toLocaleString("en-US");
+    a.dispatchEvent(new Event("input", { bubbles: true })); // 합계·자동 저장 갱신
+  });
+  function payerId() {
+    var c = payer && payer.querySelector("[data-pk-cid]"), p = payer && payer.querySelector("[data-pk-pid]");
+    return (c && c.value) || (p && p.value) || "";
+  }
+  var refPayer = form.getAttribute("data-ref-payer") || ""; // 서버가 참고 금액을 그린 청구처(자동 저장 복원으로 지금 값과 다를 수 있다)
+  function refreshRefs() {
+    var id = payerId();
+    if (id === refPayer) return;
+    refPayer = id;
+    var cells = form.querySelectorAll("[data-last-amount]");
+    Array.prototype.forEach.call(cells, function (c) { c.textContent = ""; }); // 남의 금액이 남아 있지 않게 먼저 비운다
+    if (!id || !cells.length) return;
+    var keys = Array.prototype.map.call(cells, function (c) { return c.getAttribute("data-last-amount"); });
+    fetch("/invoices/last-amounts?payer=" + encodeURIComponent(id) + "&items=" + keys.join(","))
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (map) {
+        if (!map || refPayer !== id) return; // 그 사이 다른 청구처로 바꿨으면 버린다
+        Array.prototype.forEach.call(form.querySelectorAll("[data-last-amount]"), function (c) {
+          var ref = map[c.getAttribute("data-last-amount")];
+          if (!ref) return;
+          var b = document.createElement("button");
+          b.type = "button";
+          b.className = "text-xs text-muted hover:text-primary";
+          b.title = "누르면 금액칸에 넣습니다";
+          b.setAttribute("data-last-fill", ref.amount);
+          b.textContent = ref.text;
+          c.appendChild(b);
+        });
+      })
+      .catch(function () {}); // 참고 정보라 실패해도 작성은 계속된다
+  }
+  if (payer) {
+    form.addEventListener("input", refreshRefs);
+    form.addEventListener("change", refreshRefs);
+    refreshRefs();
+  }
   update();
 })();
