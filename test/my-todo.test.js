@@ -107,3 +107,13 @@ test("대표의 오늘: 입력 상자 없이 처리할 일이 일정보다 먼�
   assert.equal(row("payout", USERS.owner).items[0].noRate, 1);
   assert.equal(row("payout", USERS.owner).count, row("payout").count, "건수는 도착 화면과 같다");
 });
+
+test("청구서 상세는 홈택스에 옮겨 적는 순서: 청구처 → 항목 → 금액", async () => {
+  const c = D.prepare("INSERT INTO parties (kind, name, biz_no) VALUES ('company', '순서뮤직', '123-45-67890')").run().lastInsertRowid;
+  const id = D.prepare("INSERT INTO invoices (title, amount, tax_amount, status, tax_status, issued_date, payer_id) VALUES ('순서', 1100000, 100000, '발행', '계산서 미발행', ?, ?)").run(day(0), c).lastInsertRowid;
+  D.prepare("INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, amount) VALUES (?, '보컬 녹음', 1, 1000000, 1000000)").run(id);
+  const html = await get(`/invoices/${id}`, "owner");
+  const at = ["사업자등록번호", ">항목</h2>", "보컬 녹음", "<dt>공급가", "<dt>부가세", "<dt>합계"].map((s) => html.indexOf(s));
+  assert.ok(at.every((n) => n > 0), String(at));
+  assert.deepEqual(at, [...at].sort((a, b) => a - b));
+});

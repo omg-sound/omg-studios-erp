@@ -415,14 +415,20 @@ router.get("/:id", requireBilling, (req, res) => {
   const money = (n, sign = "") => copyable(String(n), { cls: "tabular", display: sign + formatKRW(n) });
   const projects = inv.project_id ? (inv.project_title ? [{ id: inv.project_id, title: inv.project_title }] : []) : projectsForInvoice(inv.id);
   const pdfHref = (t) => `/invoices/${inv.id}/statement/${encodeURIComponent(docNumberWithType(inv.invoice_number, t) || t)}.pdf?type=${encodeURIComponent(t)}`;
-  // 작성 화면과 같은 배치: 왼쪽 = 누구에게·무엇을, 오른쪽 = 금액·처리·문서.
+  const amounts = `<dl${items.length ? "" : ' class="border-t border-border"'}>
+          ${items.length ? row("공급가", money(items.reduce((s, it) => s + (it.amount || 0), 0))) : ""}
+          ${inv.discount_amount ? row("할인", money(inv.discount_amount, "-")) : ""}
+          ${inv.tax_amount ? row("부가세", money(inv.tax_amount)) : ""}
+          ${row("합계", money(inv.amount || 0), "text-xl font-semibold")}
+        </dl>`;
+  // 왼쪽은 홈택스에 옮겨 적는 순서 그대로: 청구처 → 항목 → 금액. 오른쪽 = 상태·처리·문서.
   const body = `
     ${flashBanner(req.query)}
     ${pageHeader({ title: inv.title, back: { href: backHref, label: backHref.startsWith("/projects/") ? "프로젝트" : billingName(req.user) } })}
     <div class="sheet copy-end">
       <div class="min-w-0 space-y-8">
-        ${invoiceItemsSection(items)}
         ${payerCard}
+        <div>${invoiceItemsSection(items)}${amounts}</div>
         ${inv.memo ? `<section><h2 class="mb-1 text-sm font-semibold">메모</h2><p class="whitespace-pre-wrap border-t border-border py-2 text-sm">${esc(inv.memo)}</p></section>` : ""}
       </div>
       <aside class="min-w-0">
@@ -431,10 +437,6 @@ router.get("/:id", requireBilling, (req, res) => {
           ${inv.invoice_number ? row("번호", copyable(inv.invoice_number, { cls: "tabular" })) : ""}
           ${row("발행일", inv.issued_date ? esc(formatYmdShort(inv.issued_date)) : "미정")}
           ${projects.length ? row("프로젝트", projects.map((x) => `<a href="/projects/${x.id}" class="hover:underline">${esc(x.title)}</a>`).join(", ")) : ""}
-          ${items.length ? row("공급가", money(items.reduce((s, it) => s + (it.amount || 0), 0))) : ""}
-          ${inv.discount_amount ? row("할인", money(inv.discount_amount, "-")) : ""}
-          ${inv.tax_amount ? row("부가세", money(inv.tax_amount)) : ""}
-          ${row("합계", copyable(String(inv.amount || 0), { cls: "tabular", display: formatKRW(inv.amount) }), "text-xl font-semibold")}
         </dl>
         ${canProcess ? `<div class="mt-4 flex flex-wrap gap-2">${taxToggleButtons(inv, selfRet)}</div>` : ""}
         <div class="mt-6">
