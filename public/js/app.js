@@ -3692,25 +3692,30 @@ document.addEventListener("click", function (e) {
   refresh();
 })();
 
-// 청구 대기: 고른 수 + 프로젝트별 전체 고르기. 하나라도 고르면 아래 줄로만 만든다(프로젝트 단추는 감춘다 — 고른 것과 다른 것이 열리지 않게).
+// 청구 대기: 고른 수 + 회사·프로젝트별 전체 고르기. 하나라도 고르면 아래 줄로만 만든다(묶음 단추는 감춘다 — 고른 것과 다른 것이 열리지 않게).
 (function () {
   "use strict";
   var form = document.querySelector("[data-inbox-form]");
   if (!form) return;
   var each = function (list, fn) { Array.prototype.forEach.call(list, fn); };
   var picked = function (root) { return Array.prototype.filter.call(root.querySelectorAll("[data-inbox-item]"), function (b) { return b.checked; }); };
+  // 전체 고르기의 대상. 회사 묶음은 일정 전 세션을 뺀다 — 회사 단추가 담는 것과 같아야 한다(일정 전뿐이면 그것들).
+  var targets = function (g) {
+    var due = g.hasAttribute("data-inbox-company") ? g.querySelectorAll("[data-inbox-item]:not([data-confirm-pending])") : [];
+    return due.length ? due : g.querySelectorAll("[data-inbox-item]");
+  };
   var bar = form.querySelector("[data-inbox-bar]");
   function refresh() {
     var n = picked(form).length, payers = [];
-    each(form.querySelectorAll("[data-inbox-group]"), function (g) {
-      var all = g.querySelector("[data-inbox-all]"), total = g.querySelectorAll("[data-inbox-item]").length, m = picked(g).length;
-      if (m && payers.indexOf(g.getAttribute("data-payer")) < 0) payers.push(g.getAttribute("data-payer"));
+    each(form.querySelectorAll("[data-inbox-scope]"), function (g) { // 회사 묶음과 그 안의 프로젝트. 첫 전체 고르기가 제 것이다
+      var all = g.querySelector("[data-inbox-all]"), t = targets(g), total = t.length, m = picked(g).length;
+      var full = total > 0 && Array.prototype.every.call(t, function (b) { return b.checked; });
+      if (m && g.hasAttribute("data-inbox-group") && payers.indexOf(g.getAttribute("data-payer")) < 0) payers.push(g.getAttribute("data-payer"));
       all.hidden = !total;
-      all.checked = total > 0 && m === total;
-      all.indeterminate = m > 0 && m < total;
-      var bill = g.querySelector("[data-inbox-bill]");
-      if (bill) bill.style.visibility = n ? "hidden" : "";
+      all.checked = full;
+      all.indeterminate = m > 0 && !full;
     });
+    each(form.querySelectorAll("[data-inbox-bill]"), function (bill) { bill.style.visibility = n ? "hidden" : ""; });
     // 고른 프로젝트의 예상 청구처가 모두 같을 때만 채워 연다. 하나라도 다르거나 모르면 비운다.
     form.querySelector("[data-inbox-payer]").value = payers.length === 1 ? payers[0] : "";
     if (bar) {
@@ -3721,8 +3726,9 @@ document.addEventListener("click", function (e) {
   }
   form.addEventListener("change", function (e) {
     if (e.target.hasAttribute("data-inbox-all")) {
-      // 전체 고르기는 일정 전 세션의 '청구할까요?' 확인을 건너뛴다 — 묶어서 고르는 건 의도가 분명하다.
-      each(e.target.closest("[data-inbox-group]").querySelectorAll("[data-inbox-item]"), function (b) { b.checked = e.target.checked; });
+      // 프로젝트 전체 고르기는 일정 전 세션의 '청구할까요?' 확인을 건너뛴다 — 묶어서 고르는 건 의도가 분명하다.
+      var scope = e.target.closest("[data-inbox-scope]");
+      each(e.target.checked ? targets(scope) : scope.querySelectorAll("[data-inbox-item]"), function (b) { b.checked = e.target.checked; });
     }
     refresh();
   });

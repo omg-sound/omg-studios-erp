@@ -67,6 +67,7 @@ test("청구 대기: 프로젝트마다 예상 청구처, 건수는 지금 청�
   assert.deepEqual(r.groups.map((g) => [g.project.id, g.payer && g.payer.id, g.due]), [[a, pay, [`s${s1}`]], [b, pay, [`s${s2}`]], [c, null, [`s${un}`]]]);
   assert.equal(r.count, 3);
   assert.ok(r.groups[1].items.some((i) => i.id === future && i.future), "일정 전 세션도 고를 수는 있다");
+  assert.deepEqual(D.listBillingInbox(CHIEF, { q: "대기청구" }).groups.map((g) => g.project.id), [a, b], "프로젝트에 안 적힌 예상 청구처 이름으로도 찾는다");
   const all = D.listBillingInbox(CHIEF, { q: "대기", showWaived: true });
   assert.equal(all.count, 3, "청구 안 함을 보여도 건수는 그대로");
   assert.ok(all.groups[1].items.some((i) => i.id === waived));

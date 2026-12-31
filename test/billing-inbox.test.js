@@ -221,7 +221,7 @@ const { mountDom, fire } = require("./helpers-dom");
 const item = (key, extra = {}) => ({ kind: key[0] === "s" ? "session" : "task", id: Number(key.slice(1)), key, date: "2026-09-01", future: false, waived: false, what: key, time: "", place: "", engineer: "", ...extra });
 const grp = (id, items, payer = null) => ({ project: { id, title: `묶음${id}`, artist: "루나" }, items, payer: payer && { id: payer, name: `청구처${payer}`, missing: null }, due: items.filter((i) => !i.future && !i.waived).map((i) => i.key) });
 
-test("청구 대기: 프로젝트 단추 = 지금 청구할 것 전부 + 예상 청구처, 금액 없음, 일정 전뿐인 프로젝트는 아래에 접힘", () => {
+test("청구 대기: 회사 단추 = 지금 청구할 것 전부 + 예상 청구처, 금액 없음, 일정 전뿐인 프로젝트는 아래에 접힘", () => {
   const html = inboxPage({ groups: [grp(1, [item("s1"), item("t2"), item("s3", { future: true })], 9), grp(2, [item("s4", { future: true })])], count: 2 });
   assert.match(html, /href="\/invoices\/new\?items=s1&amp;items=t2&amp;payer=9&amp;return=%2Finvoices%2Finbox"/);
   assert.match(html, /청구처9/);
@@ -235,16 +235,41 @@ test("청구 대기(jsdom): 고르면 아래 줄로만 만들고, 청구처는 �
   const payer = doc.querySelector("[data-inbox-payer]"), bar = doc.querySelector("[data-inbox-bar]"), alls = doc.querySelectorAll("[data-inbox-all]");
   const toggle = (el, on) => { el.checked = on; fire(win, el, "change"); };
   assert.equal(bar.style.display, "none");
-  toggle(alls[0], true);
+  toggle(alls[1], true); // [회사9, 묶음1, 묶음2, 묶음3]
   assert.match(bar.textContent, /2건 선택/);
   assert.equal(payer.value, "9");
   assert.equal(doc.querySelector("[data-inbox-bill]").style.visibility, "hidden");
+  assert.ok(alls[0].indeterminate, "회사 안에서 일부만 골랐다");
   toggle(doc.querySelector('[value="s4"]'), true);
   assert.equal(payer.value, "9", "두 프로젝트의 예상 청구처가 같다");
+  assert.ok(alls[0].checked, "그 회사 것을 다 골랐다");
   toggle(doc.querySelector('[value="s5"]'), true);
   assert.equal(payer.value, "", "모르는 프로젝트가 섞이면 비운다");
   toggle(doc.querySelector('[value="s5"]'), false);
   toggle(doc.querySelector('[value="s1"]'), false);
-  assert.ok(alls[0].indeterminate);
+  assert.ok(alls[1].indeterminate);
   assert.deepEqual(new win.FormData(doc.querySelector("[data-inbox-form]")).getAll("items"), ["t2", "s4"]);
+  toggle(alls[0], true);
+  assert.deepEqual(new win.FormData(doc.querySelector("[data-inbox-form]")).getAll("items"), ["s1", "t2", "s4"], "회사 전체 고르기는 그 회사 프로젝트만");
+  assert.equal(payer.value, "9");
+  assert.ok(alls[2].checked && !alls[3].checked);
+});
+
+test("청구 대기: 떨어져 있는 같은 회사 일을 한 묶음으로, 회사 단추는 전부 한 장에, 모르는 곳은 맨 뒤에서 프로젝트마다", () => {
+  // groups는 오래된 일정 순으로 온다: 모름1 → 회사9 → 회사8 → 회사9 → 모름5
+  const { win, doc } = mountDom(inboxPage({ groups: [grp(1, [item("s1")]), grp(2, [item("s2")], 9), grp(3, [item("s3")], 8), grp(4, [item("t4"), item("s6", { future: true })], 9), grp(5, [item("s5")])], count: 5 }));
+  const co = [...doc.querySelectorAll("[data-inbox-company]")];
+  assert.deepEqual(co.map((c) => c.querySelector("h2").textContent.trim()), ["청구처9", "청구처8", "청구처 모름"]);
+  assert.deepEqual(co.map((c) => [...c.querySelectorAll("h3 a")].map((a) => a.textContent)), [["묶음2", "묶음4"], ["묶음3"], ["묶음1", "묶음5"]]);
+  const hrefs = co.map((c) => [...c.querySelectorAll("[data-inbox-bill]")].map((a) => a.getAttribute("href").replace(/&return=.*/, "")));
+  assert.deepEqual(hrefs, [["/invoices/new?items=s2&items=t4&payer=9"], ["/invoices/new?items=s3&payer=8"], ["/invoices/new?items=s1", "/invoices/new?items=s5"]]);
+  assert.equal(co[2].querySelectorAll("[data-inbox-all]").length, 2, "모르는 곳끼리는 한꺼번에 고르지 않는다");
+  const all = co[0].querySelector("[data-inbox-all]"), items = () => new win.FormData(doc.querySelector("[data-inbox-form]")).getAll("items");
+  const toggle = (el, on) => { el.checked = on; fire(win, el, "change"); };
+  toggle(all, true);
+  assert.deepEqual(items(), ["s2", "t4"], "회사 전체 고르기도 회사 단추처럼 일정 전 세션은 뺀다");
+  assert.ok(all.checked && !all.indeterminate);
+  toggle(doc.querySelector('[value="s6"]'), true);
+  toggle(all, false);
+  assert.deepEqual(items(), [], "끄면 따로 고른 일정 전 세션도 풀린다");
 });

@@ -2,7 +2,7 @@
 
 /**
  * 청구 대기 · 청구서 작성(docs/redesign/10-one-sheet.md §6).
- * 대기 = 프로젝트마다 아직 청구하지 않은 세션·작업 → 골라서 → 작성 화면에서 내용·금액을 직접 적고 → 발행.
+ * 대기 = 청구처 → 프로젝트마다 아직 청구하지 않은 세션·작업 → 골라서 → 작성 화면에서 내용·금액을 직접 적고 → 발행.
  * 무JS 동작: 대기는 GET 폼(체크 → /invoices/new?items=…), 작성은 일반 POST. JS는 선택 표시·합계·줄 추가/빼기·0원 확인만.
  */
 
@@ -54,21 +54,58 @@ function inboxRow(it) {
     </div>`;
 }
 
-/** 프로젝트 하나 — 이름 옆에 예상 청구처. [청구서 만들기]는 지금 청구할 것 전부를 그 청구처로 연다. */
+/** 묶음의 [청구서 만들기] — 지금 청구할 것 전부를 그 청구처로 연다. */
+function inboxBillLink(due, payer, ret) {
+  if (!due.length) return "";
+  const href = `/invoices/new?${due.map((k) => `items=${k}`).join("&")}${payer ? `&payer=${payer.id}` : ""}&return=${encodeURIComponent(ret)}`;
+  return `<a href="${esc(href)}" class="btn-ghost btn-sm shrink-0" data-inbox-bill>청구서 만들기</a>`;
+}
+
+const inboxAll = (label) => `<span class="sheet-check -my-1 -mr-3"><input type="checkbox" aria-label="${esc(label)} 모두 고르기" data-inbox-all hidden /></span>`;
+
+/** 프로젝트 하나. 청구처를 모르는 프로젝트만 제 단추를 갖는다 — 아는 것은 회사 단추 하나로. */
 function inboxGroup(g, ret) {
   const p = g.project;
-  const href = `/invoices/new?${g.due.map((k) => `items=${k}`).join("&")}${g.payer ? `&payer=${g.payer.id}` : ""}&return=${encodeURIComponent(ret)}`;
-  const missing = g.payer && PAYER_MISSING_LABEL[g.payer.missing];
   return `
-    <section class="mt-8" data-inbox-group data-payer="${g.payer ? g.payer.id : ""}">
-      <div class="mb-1 flex min-h-[2.125rem] flex-wrap items-center gap-x-3 gap-y-1">
-        <span class="sheet-check -my-1 -mr-3"><input type="checkbox" aria-label="${esc(p.title)} 모두 고르기" data-inbox-all hidden /></span>
-        <h2 class="min-w-0 flex-1 break-keep px-2 text-sm"><a href="/projects/${p.id}" class="font-semibold hover:underline">${esc(p.title)}</a>${p.artist ? ` <span class="text-muted">${esc(p.artist)}</span>` : ""}</h2>
-        ${g.payer ? `<span class="min-w-0 break-keep text-sm"><span class="text-muted">청구처</span> ${esc(g.payer.name)}${missing ? ` <span class="text-warning">${missing}</span>` : ""}</span>` : ""}
-        ${g.due.length ? `<a href="${esc(href)}" class="btn-ghost btn-sm shrink-0" data-inbox-bill>청구서 만들기</a>` : ""}
-      </div>
-      <div class="border-t border-border">${g.items.map(inboxRow).join("")}</div>
+      <section class="mt-3" data-inbox-scope data-inbox-group data-payer="${g.payer ? g.payer.id : ""}">
+        <div class="flex min-h-[2.125rem] flex-wrap items-center gap-x-3 gap-y-1">
+          ${inboxAll(p.title)}
+          <h3 class="min-w-0 flex-1 break-keep px-2 text-sm"><a href="/projects/${p.id}" class="font-medium hover:underline">${esc(p.title)}</a>${p.artist ? ` <span class="text-muted">${esc(p.artist)}</span>` : ""}</h3>
+          ${g.payer ? "" : inboxBillLink(g.due, null, ret)}
+        </div>
+        <div class="border-t border-border">${g.items.map(inboxRow).join("")}</div>
+      </section>`;
+}
+
+/**
+ * 청구처별 묶음(2026-12-31 사용자 요청: 같은 회사 일이 일정 순으로 흩어져 찾아다녔다).
+ * 회사 순서 = 가장 오래된 미청구 일이 있는 곳부터(groups가 이미 그 순서다). 청구처를 모르는 프로젝트는 맨 뒤에 모은다.
+ */
+function inboxByPayer(groups, ret) {
+  const by = new Map();
+  for (const g of groups) {
+    const k = g.payer ? g.payer.id : 0;
+    if (!by.has(k)) by.set(k, []);
+    by.get(k).push(g);
+  }
+  const unknown = by.get(0);
+  by.delete(0);
+  const known = [...by.values()].map((gs) => {
+    const payer = gs[0].payer;
+    const missing = PAYER_MISSING_LABEL[payer.missing];
+    return `
+    <section class="mt-10" data-inbox-scope data-inbox-company="${payer.id}">
+      <div class="flex min-h-[2.125rem] flex-wrap items-center gap-x-3 gap-y-1">
+        ${inboxAll(payer.name)}
+        <h2 class="min-w-0 flex-1 break-keep px-2 text-base font-semibold">${esc(payer.name)}${missing ? ` <span class="text-sm font-normal text-warning">${missing}</span>` : ""}</h2>
+        ${inboxBillLink(gs.flatMap((g) => g.due), payer, ret)}
+      </div>${gs.map((g) => inboxGroup(g, ret)).join("")}
     </section>`;
+  });
+  return known.join("") + (unknown ? `
+    <section class="mt-10" data-inbox-company="">
+      <h2 class="px-2 text-base font-semibold text-muted">청구처 모름</h2>${unknown.map((g) => inboxGroup(g, ret)).join("")}
+    </section>` : "");
 }
 
 /**
@@ -85,7 +122,7 @@ function inboxPage({ groups, count, postprod = [], filters = {}, ret = "/invoice
     ${billingHead("inbox", { user, count })}
     <form method="get" action="/invoices/inbox" class="flex flex-wrap items-center gap-x-4 gap-y-2">
       ${project}
-      <input class="input min-w-[12rem] flex-1" type="search" name="q" value="${esc(filters.q || "")}" placeholder="검색" aria-label="프로젝트·아티스트·회사 검색" autocomplete="off" />
+      <input class="input min-w-[12rem] flex-1" type="search" name="q" value="${esc(filters.q || "")}" placeholder="검색" aria-label="프로젝트·아티스트·회사·청구처 검색" autocomplete="off" />
       <label class="flex items-center gap-1.5 text-sm text-muted"><input type="checkbox" name="waived" value="1" data-autosubmit ${filters.showWaived ? "checked" : ""} /> 청구 안 함 보기</label>
     </form>
     ${postprod.length ? `<p class="mt-4 text-sm text-warning" data-postprod="${postprod.length}">작업을 추가해야 청구할 수 있습니다: ${postprod.map((p) => `<a href="/projects/${p.id}?tab=tracks" class="underline">${esc(p.title)}</a>`).join(", ")}</p>` : ""}
@@ -93,11 +130,11 @@ function inboxPage({ groups, count, postprod = [], filters = {}, ret = "/invoice
       <button type="submit" disabled hidden aria-hidden="true"></button>
       <input type="hidden" name="return" value="${esc(ret)}" />
       <input type="hidden" name="payer" value="" data-inbox-payer />
-      ${now.length ? now.map((g) => inboxGroup(g, ret)).join("") : emptyState(empty)}
+      ${now.length ? inboxByPayer(now, ret) : emptyState(empty)}
       ${later.length ? `
       <details class="group mt-8"${now.length ? "" : " open"}>
         <summary class="row-link sheet-fold border-t">예정 ${later.length}개 프로젝트 ${detailsChevron()}</summary>
-        ${later.map((g) => inboxGroup(g, ret)).join("")}
+        ${inboxByPayer(later, ret)}
       </details>` : ""}
       ${groups.length ? `
       <div class="sheet-bill"><div class="flex items-center justify-end gap-3" data-inbox-bar>

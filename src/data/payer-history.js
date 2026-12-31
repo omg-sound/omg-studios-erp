@@ -54,10 +54,15 @@ function guessPayers(projects, today = todayYmd()) {
 /**
  * 청구 대기 목록 — 프로젝트마다 예상 청구처(payer, 모르면 null)와 지금 청구할 것의 키(due)를 붙인다.
  * 🔒 count = 지금 청구할 것(날짜가 안 된 세션·청구 안 함 제외) — 탭·'오늘'의 숫자와 같다.
+ * 검색은 프로젝트에 적힌 이름뿐 아니라 예상 청구처 이름으로도 찾는다(회사별로 묶어 보이므로 보이는 이름은 찾아져야 한다).
  * @param {object} f q=검색, projectId=한 프로젝트만, showWaived
  */
 function listBillingInbox(user, f = {}) {
-  const r = listBillableItems(user, { q: f.q, projectId: f.projectId, showWaived: f.showWaived });
+  const base = { projectId: f.projectId, showWaived: f.showWaived };
+  const q = String(f.q || "").trim().toLowerCase();
+  const r = listBillableItems(user, base);
+  const hit = q ? listBillableItems(user, { ...base, q }) : r;
+  const hitIds = new Set(hit.groups.map((g) => g.project.id));
   const guess = guessPayers(r.groups.map((g) => g.project));
   const groups = r.groups.map((g) => {
     const p = guess.has(g.project.id) ? getParty(guess.get(g.project.id)) : null;
@@ -66,8 +71,8 @@ function listBillingInbox(user, f = {}) {
       payer: p ? { id: p.id, name: payerDisplayName(p), missing: payerDocMissing(p) } : null,
       due: g.items.filter((i) => !i.waived && !i.future).map((i) => i.key),
     };
-  });
-  return { groups, count: groups.reduce((n, g) => n + g.due.length, 0), postprod: r.postprod };
+  }).filter((g) => hitIds.has(g.project.id) || (g.payer && g.payer.name.toLowerCase().includes(q)));
+  return { groups, count: groups.reduce((n, g) => n + g.due.length, 0), postprod: hit.postprod };
 }
 
 /**
