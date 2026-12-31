@@ -68,7 +68,7 @@ test("스모크: 치프 로그인 후 주요 화면 전부 200 + 역할별 권�
     // 라우트↔미들웨어 배선 드리프트는 실제 발생 이력이 있음(/workers 권한 문서-코드 불일치). 스모크(치프만)로는
     // 잡히지 않아 owner/staff로도 "차단돼야 할 경로 403·보여야 할 경로 200"을 기계 검증한다(정보 노출 회귀 잠금).
     //  - /revenue·/workers = requireInvoice(치프·대표) → owner 200 / staff 403
-    //  - /settings·/deliverables = requireStaff(치프·스태프) → owner 403 / staff 200
+    //  - /settings·/deliverables = requireDeliver·requireSettings(기본 치프·스태프) → owner 403 / staff 200
     const matrix = [
       { role: "owner", allow: ["/revenue", "/workers", "/projects", "/clients", "/equipment", "/new"], deny: ["/settings", "/deliverables"] },
       { role: "staff", allow: ["/settings", "/deliverables", "/projects", "/clients", "/equipment"], deny: ["/revenue", "/workers"] },

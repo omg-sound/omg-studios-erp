@@ -10,6 +10,7 @@
 const { listProjects } = require("./projects");
 const { listContacts, searchClients } = require("./parties");
 const { searchInvoices } = require("./invoices");
+const { canBill } = require("../auth");
 const { searchSessions } = require("./sessions");
 
 /**
@@ -23,7 +24,7 @@ function searchAll(user, q, perCat = 5) {
     { cat: "프로젝트", key: "projects", rows: listProjects(user, { q: query }).slice(0, perCat) },
     { cat: "연락처", key: "contacts", rows: listContacts({ q: query }).slice(0, perCat) },
     { cat: "업체·그룹", key: "clients", rows: searchClients(query, perCat) },
-    { cat: "청구", key: "invoices", rows: searchInvoices(user, query, perCat) },
+    { cat: "청구", key: "invoices", rows: canBill(user) ? searchInvoices(user, query, perCat) : [] },
     { cat: "세션", key: "sessions", rows: searchSessions(query, perCat) },
   ];
 }

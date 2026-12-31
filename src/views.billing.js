@@ -7,18 +7,18 @@
  */
 
 const { esc, pageHeader, dateCombo, payerCombo, emptyState, tabBar, detailsChevron } = require("./views");
-const { canInvoice, isOwner } = require("./auth");
+const { canBill, canPayout, canRevenue, isOwner } = require("./auth");
 const { clientOptions, contactOptions, payerDocMeta, peekInvoiceNumber } = require("./data");
 const { docNumberWithType, DOC_TYPES } = require("./config");
 const { formatYmdShort, todayYmd } = require("./lib/date");
 
-/** '청구' 메뉴의 탭 — 외주 정산·매출은 치프에게만(대표는 왼쪽 메뉴에 따로 있고, 청구서가 앞이다). */
+/** '청구' 메뉴의 탭 — 외주 정산·매출은 권한이 있을 때만(대표는 왼쪽 메뉴에 따로 있고, 청구서가 앞이다). */
 const BILLING_TABS = { inbox: "/invoices/inbox", list: "/invoices", workers: "/workers", revenue: "/revenue" };
 function billingTabs(active, { user = null, count = null } = {}) {
   const inbox = { key: "inbox", label: `청구 대기${count != null ? ` ${count}` : ""}` };
   const list = { key: "list", label: "청구서" };
   return tabBar({
-    tabs: isOwner(user) ? [list, inbox] : [inbox, list, ...(canInvoice(user) ? [{ key: "workers", label: "외주 정산" }, { key: "revenue", label: "매출" }] : [])],
+    tabs: isOwner(user) ? [list, inbox] : [inbox, list, ...(canPayout(user) ? [{ key: "workers", label: "외주 정산" }] : []), ...(canRevenue(user) ? [{ key: "revenue", label: "매출" }] : [])],
     activeKey: active,
     hrefFn: (k) => BILLING_TABS[k],
   });
@@ -27,9 +27,9 @@ function billingTabs(active, { user = null, count = null } = {}) {
 /** 청구서 목록·청구 대기를 묶어 부르는 이름 — 메뉴 이름과 같아야 한다(대표 '계산서'). */
 const billingName = (user) => (isOwner(user) ? "계산서" : "청구");
 
-/** 청구 대기·청구서·외주 정산·매출 화면의 머리. 대표의 외주 정산·매출은 자기 메뉴라 탭 없이 제 이름으로 연다. */
+/** 청구 대기·청구서·외주 정산·매출 화면의 머리. 대표와 청구서 권한이 없는 사람의 외주 정산·매출은 자기 메뉴라 탭 없이 제 이름으로 연다. */
 function billingHead(active, { user = null, count = null, action = "" } = {}) {
-  const own = isOwner(user) ? { workers: "외주 정산", revenue: "매출" }[active] : "";
+  const own = isOwner(user) || !canBill(user) ? { workers: "외주 정산", revenue: "매출" }[active] : "";
   return pageHeader({ title: own || billingName(user), action }) + (own ? "" : billingTabs(active, { user, count }));
 }
 

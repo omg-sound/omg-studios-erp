@@ -1,6 +1,6 @@
 "use strict";
 const express = require("express");
-const { requireInvoice } = require("../auth");
+const { requireRevenue, canBill } = require("../auth");
 const { revenueSummary, revenueByStaff, revenueForStaff, revenueUnattributed, revenueByPayer, revenueForPayer, revenueYears, revenueByType, revenueTax, revenueCsv, listInvoices } = require("../data");
 const { revPeriodControl, revTabs, revOverview, revStaffList, revPayerList, revStaffDetail, revPayerDetail } = require("../views.revenue");
 const { billingHead } = require("../views.billing");
@@ -26,7 +26,7 @@ function periodQS({ year, month }) { return `year=${year}&month=${month === "all
 const REV_PANE_H = "lg:h-[calc(100vh-18.25rem)]";
 
 // 매출 메인(탭: 개요/스탭별/업체·개인별). 스탭별·업체개인별은 마스터-디테일(왼쪽 순위 목록 + 오른쪽 상세 패널).
-router.get("/", requireInvoice, (req, res) => {
+router.get("/", requireRevenue, (req, res) => {
   const period = parsePeriod(req);
   const tab = ["overview", "staff", "payer"].includes(req.query.tab) ? req.query.tab : "overview";
   const years = revenueYears();
@@ -56,7 +56,7 @@ router.get("/", requireInvoice, (req, res) => {
     const selId = Number(req.query.payer) || 0;
     const data = selId ? revenueForPayer(selId) : null;
     const left = revPayerList(revenueByPayer(), { selId: data ? selId : 0 });
-    const right = data ? `<h2 class="mb-4 text-xl font-semibold">${esc(data.party.name)}</h2>${revPayerDetail(data)}` : "";
+    const right = data ? `<h2 class="mb-4 text-xl font-semibold">${esc(data.party.name)}</h2>${revPayerDetail(data, { openInvoice: canBill(req.user) })}` : "";
     content = contactPanes({
       left, right,
       hasSelection: !!data,
@@ -81,9 +81,9 @@ router.get("/", requireInvoice, (req, res) => {
   res.send(layout({ title: "매출", user: req.user, current: "/revenue", body, wide: true }));
 });
 
-// 매출 CSV 내보내기(회계 — 세무사 전달·부가세 신고). 선택 기간의 발행 청구서. requireInvoice(치프·대표).
+// 매출 CSV 내보내기(회계 — 세무사 전달·부가세 신고). 선택 기간의 발행 청구서. requireRevenue.
 // 문자 라우트라 /:id 파라미터 라우트와 안 겹친다(그래도 위에 둔다).
-router.get("/export.csv", requireInvoice, (req, res) => {
+router.get("/export.csv", requireRevenue, (req, res) => {
   const period = parsePeriod(req);
   const csv = revenueCsv(listInvoices(req.user, {}), period);
   const fname = `매출_${period.year}${period.month === "all" ? "_전체" : "-" + String(period.month).padStart(2, "0")}.csv`;
@@ -94,10 +94,10 @@ router.get("/export.csv", requireInvoice, (req, res) => {
 });
 
 // 구 드릴다운 경로 → 패널 URL 302(북마크·기존 링크 호환). 상세로 가는 길은 하나로 유지한다.
-router.get("/staff/:id", requireInvoice, (req, res) => {
+router.get("/staff/:id", requireRevenue, (req, res) => {
   res.redirect(302, `/revenue?tab=staff&staff=${Number(req.params.id) || 0}&${periodQS(parsePeriod(req))}`);
 });
-router.get("/payer/:id", requireInvoice, (req, res) => {
+router.get("/payer/:id", requireRevenue, (req, res) => {
   res.redirect(302, `/revenue?tab=payer&payer=${Number(req.params.id) || 0}&${periodQS(parsePeriod(req))}`);
 });
 

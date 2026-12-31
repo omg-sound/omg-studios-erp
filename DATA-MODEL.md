@@ -5,7 +5,7 @@
 > ⚠️ **옮기는 규칙은 SCREENS.md와 같다**: 🔒불변식·🚫폐기 결정·데이터 계약은 **CLAUDE.md에 남기고**, 여기엔 '무엇이 어떤 컬럼을 갖나'를 둔다. 아래 본문은 분리 시점의 **원문 그대로**이므로 불변식 서술이 함께 들어 있다 — 그건 중복이지 이전이 아니다. **스키마를 손보다 새 불변식을 찾으면 이 파일이 아니라 `.claude/rules/`의 해당 영역 파일(전 영역 공통이면 CLAUDE.md)에 올린다.** 어긋나면 그쪽이 맞다.
 
 - `rooms(name, bookable, is_external, sort_order, active, gcal_calendar_id?[이 룸 세션을 올릴 구글 캘린더 — NULL=스튜디오 캘린더])` — **스튜디오 룸 마스터**. `bookable`=예약 대상(Lounge 등은 0). 치프가 `/settings` 환경설정 탭에서 CRUD(**이름 수정 포함** — id 보존이 곧 기존 예약 보존). 삭제 시 `sessions.room_id` SET NULL. `parent_id`=**레거시**(2026-07-28 계층 폐지, 읽는 코드 0). 명칭 체계는 위 '세션 일정' 섹션 참조.
-- `users(email, role[owner|chief|staff], name, google_sub?, active, client_id?[레거시], password_hash?[레거시])` —
+- `users(email, role[owner|chief|staff], name, google_sub?, active, permissions?[쉼표 목록, NULL=역할 기본값], client_id?[레거시], password_hash?[레거시])` —
   `active=0`이면 로그인 차단(화이트리스트 제거). 마이그레이션에서 기존 `admin`→`chief` 자동 승계.
   `password_hash`/`client_id`는 구 모델 잔재 컬럼(미사용). **`name`은 기존값 보존**(치프가 `/settings`에서 수정한 한글 이름이 Google 프로필 영문 이름에 매 로그인 덮어쓰이지 않게; `users.name` 빈 경우만 Google 이름). 이름 수정 시 `project_managers.name`·`track_tasks.engineer_name`(작업 스냅샷)도 동기화.
 - 🏗 **당사자(Party) 모델 — 정체성 통합(완결·배포)**. 옛 clients/contacts 이중화를 **`parties` 한 테이블**로 통합: kind=person|company|group·is_artist 플래그, 역할(아티스트·청구처·담당자·디렉터·엔지니어)은 전부 `parties.id` 참조. 데이터 헬퍼=`src/data/parties.js`. 이관은 `migrateToPartyModel`(party_model_v1)로 parties·affiliations·역할 컬럼 생성 후 `dropLegacyIdentity`(legacy_drop_v1)가 레거시 테이블(clients·contacts·contact_affiliations)·FK 컬럼을 제거 — **둘 다 완료·배포됨**(신선 DB는 CREATE에서 레거시 없음, 이관 게이트는 `hasLegacy` 가드·멱등). 임시 어댑터 compat.js도 제거됨. **⚠️ `projects.artist/artist_company/production_company` TEXT는 표시용 denormalization으로 의도적 유지**(파생·표시 편의). 완결 이력 상세는 git.

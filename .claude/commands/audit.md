@@ -10,8 +10,8 @@ description: 종합 개선점 진단 — 8축 점검·파일:라인 근거·심�
 - 스택: Node ≥20, Express 4 (CommonJS), SQLite(better-sqlite3 / node:sqlite 폴백),
   서버 렌더 HTML(src/views*.js) + 클래식 폼 POST + 최소 JS(public/js/app.js), Tailwind.
 - 인증: Google OAuth + 화이트리스트, 3단계(owner/chief/staff), httpOnly JWT.
-  requireAuth / requireEditor(치프·스태프·**대표** 편집) / requireStaff(치프·스태프 — 대표 차단) /
-  requireChief / requireBilling(청구서 발행=전원) / requireInvoice(매출·정산=치프·대표).
+  requireAuth / requireEditor(치프·스태프·**대표** 편집) / requireChief /
+  사람별 권한(auth.js PERMISSIONS — requireBilling·Invoice·Payout·Revenue·Deliver·Settings, CLAUDE.md '역할과 권한').
 - **내부 전용 도구**: 로그인 직원의 전 프로젝트 열람은 의도된 설계(인가 누락 아님).
 - 의도적 설계 — 무조건 지적 금지: better-sqlite3 **동기 API**(소규모 내부도구),
   CSP 인라인 스크립트 0(모든 JS는 app.js), DB CHECK 미사용(config.js 상수가 enum 진실원천),

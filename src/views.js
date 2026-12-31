@@ -8,6 +8,7 @@
 const fs = require("fs");
 const path = require("path");
 const { currentThemeAttrs, currentShortcuts } = require("./lib/request-theme");
+const { can } = require("./auth");
 
 /**
  * 캐시 버스팅 버전: 배포 때마다 새로 빌드되는 정적 자산(app.css·app.js)의 mtime+size로 산출.
@@ -112,21 +113,21 @@ function icon(name, cls = "h-5 w-5") {
   return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 }
 
-// 메뉴 단일 정의. access: all=전원 / editor=편집자 / staff=치프·스태프(대표 숨김) / billing=전원 / invoice=치프·대표.
+// 메뉴 단일 정의. access: all=전원 / 그 밖=사람별 권한 키(auth.js PERMISSIONS).
 // place: main=왼쪽 메뉴 / more=맨 아래 이름 메뉴 / tab=`under` 화면의 탭(왼쪽에는 안 보이고 단축키만 남는다).
 // navKey = g 다음에 누르는 글자. app.js가 렌더된 [data-nav-key] 링크에서만 목적지를 찾아 권한 없는 곳으로는 안 간다.
 const NAV = [
   { href: "/", label: "오늘", key: "dashboard", navKey: "h", access: "all", place: "main" },
   { href: "/sessions", label: "일정", key: "sessions", navKey: "s", access: "all", place: "main" },
   { href: "/projects", label: "프로젝트", key: "projects", navKey: "p", access: "all", place: "main" },
-  { href: "/invoices/inbox", label: "청구", key: "invoices", navKey: "i", access: "billing", place: "main" },
-  { href: "/contacts", label: "연락처", key: "contacts", navKey: "c", access: "editor", place: "main" },
-  { href: "/clients", label: "업체·그룹", key: "clients", navKey: "o", access: "editor", place: "tab", under: "/contacts" },
-  { href: "/workers", label: "외주 정산", key: "workers", navKey: "w", access: "invoice", place: "tab", under: "/invoices/inbox" },
-  { href: "/revenue", label: "매출", key: "revenue", navKey: "r", access: "invoice", place: "tab", under: "/invoices/inbox" },
-  { href: "/settings", label: "환경설정", key: "settings", navKey: "e", access: "staff", place: "more" },
-  { href: "/equipment", label: "장비", key: "equipment", navKey: "q", access: "editor", place: "more" },
-  { href: "/deliverables", label: "자료 전달", key: "deliverables", navKey: "d", access: "staff", place: "more" },
+  { href: "/invoices/inbox", label: "청구", key: "invoices", navKey: "i", access: "bill", place: "main" },
+  { href: "/contacts", label: "연락처", key: "contacts", navKey: "c", access: "all", place: "main" },
+  { href: "/clients", label: "업체·그룹", key: "clients", navKey: "o", access: "all", place: "tab", under: "/contacts" },
+  { href: "/workers", label: "외주 정산", key: "workers", navKey: "w", access: "payout", place: "tab", under: "/invoices/inbox" },
+  { href: "/revenue", label: "매출", key: "revenue", navKey: "r", access: "revenue", place: "tab", under: "/invoices/inbox" },
+  { href: "/settings", label: "환경설정", key: "settings", navKey: "e", access: "settings", place: "more" },
+  { href: "/equipment", label: "장비", key: "equipment", navKey: "q", access: "all", place: "more" },
+  { href: "/deliverables", label: "자료 전달", key: "deliverables", navKey: "d", access: "deliver", place: "more" },
 ];
 
 // 대표의 주 업무는 계산서와 정산이다. 같은 NAV를 이 순서·이름·자리로 보이고, 일정·프로젝트·연락처는 아래 묶음(look)에 둔다.
@@ -178,23 +179,14 @@ function newButton(user) {
   return newMenu({ full: true, shortcut: true });
 }
 
+/** 이 사람의 메뉴 — access: all=전원, 그 밖은 auth.js PERMISSIONS의 키. */
 function navItemsFor(user) {
-  const role = user && user.role;
-  const canInvoice = role === "chief" || role === "owner";
-  const canBill = role === "chief" || role === "owner" || role === "staff"; // 청구서=전원(매출·정산은 invoice 유지)
-  const isChief = role === "chief";
-  const canEditNav = role === "chief" || role === "staff" || role === "owner"; // 편집자(대표 포함, 2026-07-07)
-  const isStaffNav = role === "chief" || role === "staff"; // 자료 전달·관리는 대표 숨김
-  const items = NAV.filter((i) => {
-    if (i.access === "billing") return canBill;
-    if (i.access === "invoice") return canInvoice;
-    if (i.access === "chief") return isChief;
-    if (i.access === "editor") return canEditNav;
-    if (i.access === "staff") return isStaffNav;
-    return true; // all
-  });
-  if (role !== "owner") return items;
-  const moved = Object.entries(OWNER_MENU).map(([at, o]) => ({ ...items.find((i) => i.href === at), at, ...o }));
+  const allowed = NAV.filter((i) => i.access === "all" || can(user, i.access));
+  // 탭이 얹힐 메뉴가 없으면(청구서 꺼짐) 외주 정산·매출이 제자리에 선다.
+  const items = allowed.map((i) => (i.under && !allowed.some((p) => p.href === i.under) ? { ...i, place: "main", under: null } : i));
+  if (!user || user.role !== "owner") return items;
+  const moved = Object.entries(OWNER_MENU).map(([at, o]) => ({ item: items.find((i) => i.href === at), at, o }))
+    .filter((m) => m.item).map(({ item, at, o }) => ({ ...item, at, ...o }));
   return moved.concat(items.filter((i) => !OWNER_MENU[i.href]));
 }
 

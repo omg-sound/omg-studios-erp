@@ -6,7 +6,7 @@
  */
 
 const { db } = require("../db");
-const { canBill, canInvoice, isOwner } = require("../auth");
+const { canBill, canInvoice, canPayout, isOwner } = require("../auth");
 const { listInvoices, listBillableItems, invoiceTaxTab, balanceOf } = require("./invoices");
 const { listBillingInbox } = require("./payer-history");
 const { listProjectManagers, getManagerByUserId } = require("./parties");
@@ -38,7 +38,7 @@ const unpaidWorkers = (payableFirst = false) => listProjectManagers({ includeIna
   .sort((a, b) => (payableFirst ? (b.s.unpaidAmt > 0) - (a.s.unpaidAmt > 0) : 0));
 
 /**
- * 처리할 일 — 0건인 종류는 빠진다. 계산서·입금·외주 지급은 처리 권한(치프·대표)이 있는 사람에게만.
+ * 처리할 일 — 0건인 종류는 빠진다. 계산서·입금·외주 지급은 그 권한이 있는 사람에게만.
  * 대표에게는 청구할 일(치프·스태프가 만든다)을 빼고, 외주 지급은 바로 지급할 수 있는 작업자부터 보인다.
  * @returns {Array<{key, count, amount?:number, noRate?:number, href, items:Array<{title, sub?:string, date?:string, count?:number, amount?:number, href}>}>}
  */
@@ -65,6 +65,8 @@ function todoList(user) {
     };
     out.push({ key: "tax", ...group("todo", (i) => Number(i.amount) || 0) });
     out.push({ key: "collect", ...group("done", balanceOf) });
+  }
+  if (canPayout(user)) {
     const workers = unpaidWorkers(owner);
     const noRate = (s) => s.items.filter((i) => !i.rate).length;
     const sum = (f) => workers.reduce((n, x) => n + f(x.s), 0);
@@ -82,9 +84,9 @@ const SHORTCUTS = 5; // 왼쪽 메뉴의 묶음마다 보일 줄 수
 function sidebarShortcuts(user) {
   if (!user) return { upcoming: [], billable: [] };
   if (isOwner(user)) {
-    const tax = listInvoices(user, {}).filter((i) => invoiceTaxTab(i) === "todo").reverse().slice(0, SHORTCUTS)
+    const tax = !canInvoice(user) ? [] : listInvoices(user, {}).filter((i) => invoiceTaxTab(i) === "todo").reverse().slice(0, SHORTCUTS)
       .map((i) => ({ title: i.title, note: i.issued_date ? formatYmdShort(i.issued_date) : "", href: `/invoices/${i.id}?return=${encodeURIComponent("/invoices?filter=todo")}` }));
-    const payout = unpaidWorkers(true).slice(0, SHORTCUTS).map(({ w, s }) => ({ title: w.name, note: String(s.unpaidCount), href: `/workers/${w.id}` }));
+    const payout = !canPayout(user) ? [] : unpaidWorkers(true).slice(0, SHORTCUTS).map(({ w, s }) => ({ title: w.name, note: String(s.unpaidCount), href: `/workers/${w.id}` }));
     return { upcoming: [], billable: [], tax, payout };
   }
   const upcoming = db().prepare(

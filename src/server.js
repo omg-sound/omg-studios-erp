@@ -152,13 +152,13 @@ app.use("/", maintenanceRoutes); // /internal/cron/* (BACKUP_TOKEN 게이트, �
 app.use("/", dashboardRoutes); // /  (requireAuth)
 app.use("/projects", projectRoutes); // requireAuth(열람) — 내부 도구: 로그인 직원 전 프로젝트 열람, 편집·작업·자료는 requireEditor
 app.use("/", deliverableRoutes); // /deliverables, /projects/:pid/deliverables, 공개 /d/:token
-app.use("/invoices", invoiceRoutes); // 목록·생성·삭제·PDF=requireBilling(치프·대표·스태프), 계산서·입금 처리=requireInvoice(치프·대표)
+app.use("/invoices", invoiceRoutes); // 목록·생성·삭제·PDF=requireBilling, 계산서·입금 처리=requireInvoice
 app.use("/", sessionRoutes); // /sessions (일정) + 세션 CRUD
 app.use("/new", newRoutes); // 빠른 생성(세션·작업 + 프로젝트 자동 생성) — requireEditor
 app.use("/clients", clientRoutes); // requireEditor(목록·상세·편집·첨부 서류 모두 치프·스태프)
 app.use("/contacts", contactRoutes); // requireEditor (클라이언트 측 담당자 마스터 + 소속 이력)
-app.use("/workers", workerRoutes); // 열람·정산=requireInvoice(치프·대표), 추가·삭제·수정(마스터)=requireChief
-app.use("/revenue", revenueRoutes); // requireInvoice (담당 엔지니어별 매출, 대표·치프 — 스태프 제외)
+app.use("/workers", workerRoutes); // 열람·정산=requirePayout, 추가·삭제·수정(마스터)=requireChief
+app.use("/revenue", revenueRoutes); // requireRevenue
 app.use("/settings", settingsRoutes); // requireEditor(환경설정·콘텐츠=치프·스태프), 로그인 계정 관리(/users*)만 requireChief
 app.use("/equipment", equipmentRoutes); // requireEditor(대표·치프·스태프) — 보유 장비 대장 CRUD
 app.use("/search", searchRoutes); // 전역 통합 검색 — /search(전체 결과 페이지)·/search/suggest(드롭다운 JSON), requireAuth

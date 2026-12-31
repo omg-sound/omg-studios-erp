@@ -1,7 +1,7 @@
 "use strict";
 
-// ── 환경설정 좌측 메뉴(2026-07-28 재설계) 계약 테스트 ──
-// 9개 화면·메뉴 부제·현재 항목 표시 + 옛 탭 잔재 제거 + 화면당 저장 버튼 1개 이하(핵심 약속)는
+// ── 환경설정 계약 테스트 ──
+// 위쪽 탭·현재 항목 표시 + 옛 탭 잔재 제거 + 화면당 저장 버튼 1개 이하(핵심 약속)는
 // views.settings만 있으면 되므로 서버 없이 검증한다. 신규 통합 라우트(/alerts·/booking-defaults)의
 // 원자성·권한 배선은 실제 동작이라 실서버(dev-login)로 검증한다(아래 하단 블록).
 process.env.NODE_ENV = "test";
@@ -20,15 +20,13 @@ test.after(() => cleanupDb(process.env.DB_PATH, db()));
 
 const V = require("../src/views.settings");
 
-test("좌측 메뉴: 8개 이름만, 현재 항목 표시", () => {
-  const html = V.settingsMenu("tasks", 3);
-  for (const [key, label] of [["rooms","장소"],["tasks","작업 종류"],["booking","예약 기본값"],["users","스태프 계정"],["studio","스튜디오 정보"],["google","구글 연동"],["alerts","알림"],["system","시스템"]]) {
-    assert.ok(html.includes(`/settings?s=${key}`), `${label} 링크`);
-    assert.ok(html.includes(label), `${label} 라벨`);
-  }
-  assert.ok(!html.includes("/settings?s=rates"), "요금표 메뉴 없음(단가표 제거 — 금액은 청구서에서 직접)");
-  assert.equal(html.replace(/<[^>]*>/g, " ").trim().split(/\s{2,}/).join("|").replace(/\s+(\d)$/, "|$1"), "장소|작업 종류|예약 기본값|스태프 계정|스튜디오 정보|구글 연동|알림|시스템|3", "이름과 경고 개수 말고는 글자가 없다");
-  assert.match(html, /aria-current="page"/, "현재 항목 표시");
+const text = (html) => html.replace(/<[^>]*>/g, "|").split("|").filter((t) => t.trim()).join("|");
+
+test("위쪽 탭: 이름만, 현재 탭 표시, 권한은 치프에게만", () => {
+  const html = V.settingsTabs("tasks", { warnCount: 3, chief: true });
+  assert.equal(text(html), "장소|작업 종류|예약 기본값|스태프 계정|권한|스튜디오 정보|구글 연동|알림|시스템 3");
+  assert.match(html, /href="\/settings\?s=tasks"[^>]*aria-current="page"/);
+  assert.equal(text(V.settingsTabs("rooms")), "장소|작업 종류|예약 기본값|스태프 계정|스튜디오 정보|구글 연동|알림|시스템");
 });
 
 test("옛 탭 이름이 사용자 노출 문구에 남아 있지 않다", () => {
@@ -53,7 +51,7 @@ const countSaves = (html) => (html.match(/<button[^>]*>[^<]*저장<\/button>/g) 
 
 test("화면당 값-편집 저장 버튼은 표 하나에 하나", () => {
   const panes = [["장소", V.roomsSection(), 1], ["작업 종류", V.taskTypesPane(), 1],
-    ["예약 기본값", V.bookingDefaultsSection(), 1], ["알림", V.alertsSection(true), 1], ["스튜디오 정보", V.studioInfoSection(), 1]];
+    ["예약 기본값", V.bookingDefaultsSection(), 1], ["알림", V.alertsSection(true), 1], ["스튜디오 정보", V.studioInfoSection(), 1], ["권한", V.permissionsPane(), 1]];
   for (const [name, html, max] of panes) {
     assert.ok(countSaves(html) <= max, `${name}: 저장 버튼 ${countSaves(html)}개(${max}개 이하여야 함)`);
   }
@@ -76,19 +74,19 @@ test("저장 버튼 수는 행 수와 무관하다(행마다 저장 금지)", ()
 // 다른 설정으로 옮기면 경고가 뜬다. 재설계 직후 실측에서 예약 기본값·알림·스튜디오 정보 세 화면이 저장 버튼은
 // 있는데 마커가 없어 둘 다 안 됐다(약속의 절반이 조용히 빠진 상태). 폼·버튼 양쪽 마커를 함께 잠근다.
 test("값-편집 저장 폼은 dirty 패턴(폼 마커 + 저장 버튼 마커)을 쓴다", () => {
-  const panes = { 장소: V.roomsSection(), "작업 종류": V.taskTypesPane(), "예약 기본값": V.bookingDefaultsSection(), 알림: V.alertsSection(true), "스튜디오 정보": V.studioInfoSection() };
+  const panes = { 장소: V.roomsSection(), "작업 종류": V.taskTypesPane(), "예약 기본값": V.bookingDefaultsSection(), 알림: V.alertsSection(true), "스튜디오 정보": V.studioInfoSection(), 권한: V.permissionsPane() };
   for (const [name, html] of Object.entries(panes)) {
     assert.ok(/<button[^>]*data-dirty-save/.test(html), `${name}: 저장 버튼에 data-dirty-save`);
     assert.ok(/<form[^>]*data-dirty-form/.test(html), `${name}: 저장 폼에 data-dirty-form`);
   }
 });
 
-test("설정 화면: 카드 없이, 제목은 메뉴 이름과 같다", () => {
+test("설정 화면: 카드 없이, 탭 이름을 제목으로 되풀이하지 않는다", () => {
   const user = { id: 1, role: "chief" };
   const panes = { 장소: V.roomsSection(), "작업 종류": V.taskTypesPane(), "예약 기본값": V.bookingDefaultsSection(), "스태프 계정": V.peopleTab(user), "스튜디오 정보": V.studioInfoSection(), 알림: V.alertsSection(true), 시스템: V.systemTab(true) };
   for (const [name, html] of Object.entries(panes)) {
     assert.doesNotMatch(html, /class="[^"]*\bcard\b/, `${name}: 카드 없음`);
-    assert.match(html, new RegExp(`<h2[^>]*>${name}</h2>`), `${name}: 제목`);
+    assert.doesNotMatch(html, /<h2/, `${name}: 제목 없음`);
   }
 });
 
@@ -168,10 +166,10 @@ test("통합 저장 라우트 회귀: /settings/alerts·/settings/booking-defaul
     assert.strictEqual(alerts.getConfiguredWebhook(), "https://hooks.slack.com/services/atomic-ok");
     assert.deepStrictEqual(mailer.getRecipients(), ["owner@omgworks.kr"]);
 
-    // ④ 권한 배선: /booking-defaults는 스태프도 저장 가능(requireStaff — 치프 전용 아님).
+    // ④ 권한 배선: /booking-defaults는 스태프도 저장 가능(requireSettings — 치프 전용 아님).
     const r1 = await post(staff, "/settings/booking-defaults",
       "pro_hours=4&default_booker=&studio_location=" + encodeURIComponent("OMG 스튜디오 테스트"));
-    assert.strictEqual(r1.status, 302, "스태프도 예약 기본값 저장 가능(requireStaff 배선 확인)");
+    assert.strictEqual(r1.status, 302, "스태프도 예약 기본값 저장 가능(requireSettings 배선 확인)");
     assert.match(decodeURIComponent(String(r1.headers.get("location"))), /s=booking&flash=saved/);
 
     // ⑤ 세 값이 함께 저장됐는지(통합 폼의 핵심 약속).

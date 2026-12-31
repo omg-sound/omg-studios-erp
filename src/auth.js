@@ -138,7 +138,7 @@ function attachUser(req, _res, next) {
       if (user && user.active && isLoggedInRole(user)) {
         const v = req.cookies && req.cookies[VIEWAS_COOKIE];
         req.user = user.role === "chief" && (v === "owner" || v === "staff")
-          ? { ...user, role: v, real_role: "chief", view_as: v }
+          ? { ...user, role: v, permissions: null, real_role: "chief", view_as: v }
           : user;
         // 접속 기록 — 사람당 하루 첫 1건(2026-07-20). 로그인 쿠키가 30일이라 '브라우저 켜서 ERP를 여는 것'은
         // 로그인 이벤트가 아니어서, 실제 사용 흔적은 여기서만 남길 수 있다. 역할은 **실제 역할**(user.role)로 —
@@ -170,19 +170,40 @@ function isLoggedInRole(user) {
 function canEdit(user) {
   return isChief(user) || isStaffRole(user) || isOwner(user);
 }
-/** 치프/스태프(실무진) 전용 — 자료 전달·관리(/settings)는 대표에게 숨김(2026-07-07 사용자 결정). */
-function isStaffOrChief(user) {
-  return isChief(user) || isStaffRole(user);
-}
-/** 청구(발행·입금·매출) 권한(치프/대표). 스태프는 제외. */
-function canInvoice(user) {
-  return isChief(user) || isOwner(user);
-}
 
-/** 청구서(인보이스) 생성·발행·관리 권한 — 치프·대표·스태프 전원. (매출 집계·외주 정산은 canInvoice=치프·대표 유지.) */
-function canBill(user) {
-  return isChief(user) || isOwner(user) || isStaffRole(user);
+// ── 사람별 권한(환경설정 › 권한) ──
+// 값이 없으면(users.permissions NULL) 역할 기본값(on). 치프는 언제나 전부 켜져 있다(잠금 방지).
+const PERMISSIONS = [
+  { key: "bill", label: "청구서", on: ["owner", "staff"] },
+  { key: "tax", label: "계산서·입금", on: ["owner"] },
+  { key: "payout", label: "외주 정산", on: ["owner"] },
+  { key: "revenue", label: "매출", on: ["owner"] },
+  { key: "deliver", label: "자료 전달", on: ["staff"] },
+  { key: "settings", label: "환경설정", on: ["staff"] },
+];
+
+/** 아는 항목만, 정해진 순서로. 계산서·입금은 청구서를 볼 수 있어야 쓸 수 있다. */
+function normalizePerms(keys) {
+  const set = new Set(keys);
+  if (set.has("tax")) set.add("bill");
+  return PERMISSIONS.map((p) => p.key).filter((k) => set.has(k));
 }
+const defaultPerms = (role) => PERMISSIONS.filter((p) => role === "chief" || p.on.includes(role)).map((p) => p.key);
+/** 이 사람에게 켜져 있는 권한 목록. */
+function permsOf(user) {
+  if (!user) return [];
+  if (user.role === "chief" || user.permissions == null) return defaultPerms(user.role);
+  return isLoggedInRole(user) ? normalizePerms(String(user.permissions).split(",")) : [];
+}
+const can = (user, key) => permsOf(user).includes(key);
+
+const canBill = (user) => can(user, "bill");
+/** 계산서 발행·입금 처리, 청구 내역 CSV. */
+const canInvoice = (user) => can(user, "tax");
+const canPayout = (user) => can(user, "payout");
+const canRevenue = (user) => can(user, "revenue");
+const canDeliver = (user) => can(user, "deliver");
+const canSettings = (user) => can(user, "settings");
 
 /** 로그인 필수. 아니면 로그인 페이지로(브라우저) 또는 401(API). */
 function requireAuth(req, res, next) {
@@ -209,13 +230,14 @@ function gate(predicate, denyMessage) {
 
 /** 치프/스태프/대표 — 프로젝트·항목·작업·클라이언트·연락처 편집. */
 const requireEditor = gate(canEdit, "권한이 없습니다(편집 권한 필요).");
-/** 치프/스태프 전용 — 자료 전달·관리(/settings). 대표 차단. */
-const requireStaff = gate(isStaffOrChief, "권한이 없습니다(치프·스태프 전용).");
 /** 치프 전용 — 스태프·담당자·클라이언트·설정 관리. */
 const requireChief = gate(isChief, "권한이 없습니다(치프 엔지니어 전용).");
-/** 치프/대표 — 청구(발행·입금·매출). */
-const requireInvoice = gate(canInvoice, "권한이 없습니다(청구 권한 필요).");
-const requireBilling = gate(canBill, "권한이 없습니다(청구 권한 필요).");
+const requireBilling = gate(canBill, "권한이 없습니다(청구서).");
+const requireInvoice = gate(canInvoice, "권한이 없습니다(계산서·입금).");
+const requirePayout = gate(canPayout, "권한이 없습니다(외주 정산).");
+const requireRevenue = gate(canRevenue, "권한이 없습니다(매출).");
+const requireDeliver = gate(canDeliver, "권한이 없습니다(자료 전달).");
+const requireSettings = gate(canSettings, "권한이 없습니다(환경설정).");
 
 // ── Google OAuth2 클라이언트 ──
 function oauthClient() {
@@ -243,14 +265,25 @@ module.exports = {
   isStaffRole,
   isLoggedInRole,
   canEdit,
-  isStaffOrChief,
-  canInvoice,
+  PERMISSIONS,
+  normalizePerms,
+  defaultPerms,
+  permsOf,
+  can,
   canBill,
+  canInvoice,
+  canPayout,
+  canRevenue,
+  canDeliver,
+  canSettings,
   requireAuth,
   requireEditor,
-  requireStaff,
   requireChief,
-  requireInvoice,
   requireBilling,
+  requireInvoice,
+  requirePayout,
+  requireRevenue,
+  requireDeliver,
+  requireSettings,
   oauthClient,
 };

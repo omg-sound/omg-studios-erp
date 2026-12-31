@@ -2,7 +2,7 @@
 
 const express = require("express");
 const { db } = require("../db");
-const { requireChief, requireStaff, isChief, syncUserToManager, findUserById } = require("../auth");
+const { requireChief, requireSettings, isChief, syncUserToManager, findUserById, PERMISSIONS, normalizePerms, defaultPerms, permsOf } = require("../auth");
 const { normalizeRole } = require("../config");
 const { detectMimeFromBuffer } = require("../lib/attachments");
 const {
@@ -41,11 +41,10 @@ const {
   systemTab,
   systemWarnings,
   isBootstrapChief,
-  SETTINGS_KEYS,
-  settingsMenu,
-  paneTitle,
+  settingsKeys,
+  settingsTabs,
+  permissionsPane,
 } = require("../views.settings");
-const { contactPanes } = require("../views.contacts");
 const { facts, outLink } = require("../views.party");
 const { asyncHandler } = require("../lib/async");
 const { logAudit } = require("../lib/audit"); // 파괴적·재무 액션 기록(fail-safe)
@@ -62,7 +61,7 @@ const { syncSessionEvent } = require("./sessions.routes"); // 캘린더 재동�
 
 const router = express.Router();
 
-router.get("/", requireStaff, asyncHandler(async (req, res) => {
+router.get("/", requireSettings, asyncHandler(async (req, res) => {
   // 옛 ?tab= 링크 호환(리다이렉트·북마크·코드 잔재) — 새 키로 302.
   const TAB_MAP = { settings: "rooms", content: "tasks", people: "users", system: "system" }; // content=옛 요금표+작업 종류 → 작업 종류(요금표 삭제)
   if (req.query.tab && TAB_MAP[req.query.tab]) {
@@ -70,11 +69,8 @@ router.get("/", requireStaff, asyncHandler(async (req, res) => {
     return res.redirect(`/settings?${q.toString()}`);
   }
   if (req.query.s === "rates") return res.redirect("/settings?s=rooms"); // 요금표 화면 삭제(개편 3·4단계) — 옛 북마크
-  // cur(그릴 화면)과 hasSelection(모바일에서 메뉴/화면 중 뭘 보일지)은 분리 — ?s= 없으면 데스크톱은
-  // 기본 화면(rooms)을 오른쪽에 채우지만, 모바일은 메뉴부터 보여야 한다(연락처·업체의 상세 id 유무와 동일한 판정).
-  const hasSelection = !!req.query.s && SETTINGS_KEYS.includes(req.query.s);
-  const cur = hasSelection ? req.query.s : "rooms";
   const chief = isChief(req.user);
+  const cur = settingsKeys(chief).includes(req.query.s) ? req.query.s : "rooms";
   const warnCount = systemWarnings().length;
 
   let pane;
@@ -83,23 +79,23 @@ router.get("/", requireStaff, asyncHandler(async (req, res) => {
   else if (cur === "tasks") pane = taskTypesPane();
   else if (cur === "booking") pane = bookingDefaultsSection();
   else if (cur === "users") pane = peopleTab(req.user);
+  else if (cur === "perms") pane = permissionsPane();
   else if (cur === "studio") pane = studioInfoSection();
-  else if (cur === "google") pane = paneTitle("google") + (await studioCalendarSection(chief)) + driveStorageSection() + googleContactsSection(chief);
+  else if (cur === "google") pane = (await studioCalendarSection(chief)) + driveStorageSection() + googleContactsSection(chief);
   else if (cur === "alerts") pane = alertsSection(chief);
   else pane = systemTab(chief);
 
-  const left = `<div class="p-2">${settingsMenu(cur, warnCount)}</div>`;
-  const right = `<div class="composer composer-flat">${flashBanner(req.query)}${pane}</div>`;
   const body = `
     ${pageHeader({ title: "환경설정" })}
-    ${contactPanes({ left, right, hasSelection, backHref: "/settings", backLabel: "환경설정 메뉴", widthKey: "setListW", heightClass: "lg:h-[calc(100vh-9.75rem)]", narrowList: true })}`;
-  res.send(layout({ title: "환경설정", user: req.user, current: "/settings", body, wide: true }));
+    ${settingsTabs(cur, { warnCount, chief })}
+    <div class="composer composer-flat">${flashBanner(req.query)}${pane}</div>`;
+  res.send(layout({ title: "환경설정", user: req.user, current: "/settings", body, sheet: true }));
 }));
 
 // ── 거래명세서 로고 업로드/삭제(base64 data URI, admin_state) ──
 // 매직바이트 검증은 lib/attachments.detectMimeFromBuffer 공용(2026-08-22 감사 — 이 라우트만 별도
 // 구현을 두고 있었고, 판정도 클라이언트가 보낸 mimetype으로 먼저 분기하는 반대 방향이었다).
-router.post("/studio-logo", requireStaff, logoUpload.single("logo"), (req, res) => {
+router.post("/studio-logo", requireSettings, logoUpload.single("logo"), (req, res) => {
   const f = req.file;
   if (f && f.buffer && f.buffer.length) {
     const mime = detectMimeFromBuffer(f.buffer);
@@ -108,12 +104,12 @@ router.post("/studio-logo", requireStaff, logoUpload.single("logo"), (req, res) 
   }
   res.redirect("/settings?s=studio&flash=saved");
 });
-router.post("/default-booker", requireStaff, (req, res) => {
+router.post("/default-booker", requireSettings, (req, res) => {
   setDefaultBooker(req.body.default_booker);
   res.redirect("/settings?s=booking&flash=saved");
 });
 // Drive 저장 폴더 점검 — 실제 Drive API로 폴더 존재 확인 + 바로가기 링크. 없으면 생성.
-router.get("/drive-check", requireStaff, asyncHandler(async (req, res) => {
+router.get("/drive-check", requireSettings, asyncHandler(async (req, res) => {
   if (!drive.isLinked()) return res.redirect("/settings?s=google&flash=drive_unlinked");
   let result;
   try {
@@ -138,20 +134,20 @@ router.get("/drive-check", requireStaff, asyncHandler(async (req, res) => {
 }));
 
 // 로컬 저장 파일(client_files·deliverables)을 구글 Drive로 이관. Drive 연동 필요.
-router.post("/migrate-drive", requireStaff, asyncHandler(async (req, res) => {
+router.post("/migrate-drive", requireSettings, asyncHandler(async (req, res) => {
   const r = await migrateLocalFilesToDrive();
   if (!r.ok) return res.redirect("/settings?s=google&flash=drive_unlinked");
   // 결과는 섹션 재렌더(남은 로컬 수)로 확인. 실패분이 있으면 로그.
   if (r.failed.length) console.warn("[migrate-drive] failed:", JSON.stringify(r.failed));
   res.redirect(`/settings?s=google&flash=${r.failed.length ? "drive_partial" : "drive_done"}`);
 }));
-router.post("/studio-logo/delete", requireStaff, (req, res) => {
+router.post("/studio-logo/delete", requireSettings, (req, res) => {
   setStudioLogo(null);
   res.redirect("/settings?s=studio&flash=deleted");
 });
 
 // ── 스튜디오 캘린더 선택 저장 ──
-router.post("/studio-calendar", requireStaff, (req, res) => {
+router.post("/studio-calendar", requireSettings, (req, res) => {
   calendar.setStudioCalendarId(req.body.calendar_id);
   res.redirect("/settings?s=google&flash=saved");
 });
@@ -174,13 +170,13 @@ router.post("/resync-calendar", requireChief, asyncHandler(async (req, res) => {
 }));
 
 // ── 예약 일정 기본 장소 저장(레거시 단독 라우트 — 화면은 /booking-defaults 통합 폼을 씀, 존치) ──
-router.post("/studio-location", requireStaff, (req, res) => {
+router.post("/studio-location", requireSettings, (req, res) => {
   calendar.setStudioLocation(req.body.studio_location);
   res.redirect("/settings?s=booking&flash=saved");
 });
 
 // ── 기본 1Pro 시간(분) 저장 — 시간 입력 → 분 변환(레거시 단독 라우트 — 화면은 /booking-defaults 통합 폼을 씀, 존치) ──
-router.post("/pro-minutes", requireStaff, (req, res) => {
+router.post("/pro-minutes", requireSettings, (req, res) => {
   const hours = parseFloat(req.body.pro_hours);
   setProMinutes(Number.isFinite(hours) && hours > 0 ? Math.round(hours * 60) : null);
   res.redirect("/settings?s=booking&flash=saved");
@@ -188,7 +184,7 @@ router.post("/pro-minutes", requireStaff, (req, res) => {
 
 // ── 예약 기본값 통합 저장(2026-07-28 화면당 저장 하나) — 기본 세션 시간·예약 담당자·기본 장소를 한 번에.
 // 각 필드의 검증·정규화는 옛 /pro-minutes·/default-booker·/studio-location 본문과 동일(그대로 유지, 존치).
-router.post("/booking-defaults", requireStaff, (req, res) => {
+router.post("/booking-defaults", requireSettings, (req, res) => {
   const hours = parseFloat(req.body.pro_hours);
   setProMinutes(Number.isFinite(hours) && hours > 0 ? Math.round(hours * 60) : null);
   setDefaultBooker(req.body.default_booker);
@@ -197,7 +193,7 @@ router.post("/booking-defaults", requireStaff, (req, res) => {
 });
 
 // ── 공급자(스튜디오) 세금정보 저장 — 거래명세서 PDF용. 평문 admin_state ──
-router.post("/studio-info", requireStaff, (req, res) => {
+router.post("/studio-info", requireSettings, (req, res) => {
   setStudioInfo(req.body);
   res.redirect("/settings?s=studio&flash=saved");
 });
@@ -272,13 +268,33 @@ function ensureContactForHouseUser(userId) {
   if (mgr) ensurePartyForManager(mgr.id); // 성·이름 자동 분리 보강
 }
 
+/** 역할이 바뀌면 그 역할의 기본 권한으로 돌아간다. */
+const resetPerms = (id) => db().prepare("UPDATE users SET permissions = NULL WHERE id = ?").run(id);
+
+// ── 사람별 권한 저장 — 화면에 실려 온 사람만. 역할 기본값과 같으면 NULL(기본값을 따른다). ──
+router.post("/permissions", requireChief, (req, res) => {
+  const list = (v) => [].concat(v == null ? [] : v).map(String);
+  const save = db().prepare("UPDATE users SET permissions = ? WHERE id = ?");
+  for (const id of new Set(list(req.body.user_id).map(Number))) {
+    const target = findUserById(id);
+    if (!target || !target.active || target.role === "chief") continue; // 치프는 언제나 전부 켜짐
+    const before = permsOf(target);
+    const after = normalizePerms(list(req.body[`perm_${id}`]));
+    const changed = PERMISSIONS.filter((p) => before.includes(p.key) !== after.includes(p.key));
+    if (!changed.length) continue;
+    save.run(after.join() === defaultPerms(target.role).join() ? null : after.join(), id);
+    logAudit(req.user, "user.perm", `${target.email} ${changed.map((p) => `${p.label} ${after.includes(p.key) ? "켬" : "끔"}`).join(" · ")}`);
+  }
+  res.redirect("/settings?s=perms&flash=saved");
+});
+
 // ── 하우스 엔지니어(로그인 화이트리스트) 관리 — 작업 담당자 자동 동기화 ──
 router.post("/users", requireChief, (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
   const name = String(req.body.user_name != null ? req.body.user_name : req.body.name || "").trim(); // 폼 필드=user_name(자동완성 회피)
   const role = normalizeRole(req.body.role);
   if (email && /^\S+@\S+\.\S+$/.test(email)) {
-    const exists = db().prepare("SELECT id, role FROM users WHERE email = ?").get(email);
+    const exists = db().prepare("SELECT id, role, active FROM users WHERE email = ?").get(email);
     if (exists) {
       // /role과 동일 불변식: 본인 역할은 강등 불가(현재 역할 유지) + 마지막 활성 치프 강등 거부(락아웃 방지)
       let nextRole = role;
@@ -290,6 +306,7 @@ router.post("/users", requireChief, (req, res) => {
       // 이름은 비어있지 않을 때만 갱신(로그인으로 받은 Google 이름 보존)
       if (name) db().prepare("UPDATE users SET role = ?, name = ?, active = 1 WHERE id = ?").run(nextRole, name, exists.id);
       else db().prepare("UPDATE users SET role = ?, active = 1 WHERE id = ?").run(nextRole, exists.id);
+      if (nextRole !== exists.role || !exists.active) resetPerms(exists.id);
       syncUserToManager(findUserById(exists.id));
       ensureContactForHouseUser(exists.id); // 하우스 엔지니어 → 연동 연락처+성·이름 보장
     } else {
@@ -312,6 +329,7 @@ router.post("/users/:id/role", requireChief, (req, res) => {
     if (others === 0) return res.redirect("/settings?s=users&flash=last_chief");
   }
   db().prepare("UPDATE users SET role = ? WHERE id = ?").run(role, id);
+  if (target.role !== role) resetPerms(id);
   if (target.role !== role) logAudit(req.user, "user.role", `${target.email} ${target.role} → ${role}`);
   syncUserToManager(findUserById(id)); // 역할 변경(owner↔치프/스태프) 시 작업 담당자 활성/이름 즉시 동기화
   ensureContactForHouseUser(id); // owner↔하우스 전환 시 연락처 연결 유지(담당자 없어도 owner 연락처 보존)
@@ -346,7 +364,7 @@ router.post("/users/:id/edit", requireChief, (req, res) => {
 });
 
 // ── 룸(스튜디오 공간) 관리(추가·수정·순서·삭제) ──
-router.post("/rooms", requireStaff, (req, res) => {
+router.post("/rooms", requireSettings, (req, res) => {
   try {
     createRoom(req.body);
   } catch (e) {
@@ -356,14 +374,14 @@ router.post("/rooms", requireStaff, (req, res) => {
 });
 
 // 통합 저장(2026-07-27 인라인 편집) — 섹션 전 행을 한 번에. 행별 검증·건너뜀은 데이터 계층(bulkUpdateRooms) 규약.
-router.post("/rooms/bulk", requireStaff, (req, res) => {
+router.post("/rooms/bulk", requireSettings, (req, res) => {
   bulkUpdateRooms(req.body);
   res.redirect("/settings?s=rooms&flash=saved");
 });
 
 // 이름·상위·플래그 수정(2026-07-26) — 이전엔 추가·삭제만 있어 오타를 고치려면 지웠다 만들어야 했고
 // 그러면 그 장소로 잡힌 세션이 전부 '장소 미지정'이 됐다. id를 보존하는 수정 경로.
-router.post("/rooms/:id", requireStaff, (req, res) => {
+router.post("/rooms/:id", requireSettings, (req, res) => {
   try {
     updateRoom(Number(req.params.id), req.body);
   } catch (e) {
@@ -373,18 +391,18 @@ router.post("/rooms/:id", requireStaff, (req, res) => {
 });
 
 // 표시 순서 이동(같은 상위 안에서 위/아래 한 칸).
-router.post("/rooms/:id/move", requireStaff, (req, res) => {
+router.post("/rooms/:id/move", requireSettings, (req, res) => {
   moveRoom(Number(req.params.id), req.body.dir === "up" ? "up" : "down");
   res.redirect(`/settings?s=rooms#room-${req.params.id}`);
 });
 
-router.post("/rooms/:id/delete", requireStaff, (req, res) => {
+router.post("/rooms/:id/delete", requireSettings, (req, res) => {
   deleteRoom(Number(req.params.id)); // 참조 세션 room_id → NULL 후 행 삭제(data.deleteRoom)
   res.redirect("/settings?s=rooms&flash=deleted");
 });
 
 // ── 작업 종류 카탈로그 관리(삭제-only) ──
-router.post("/task-types", requireStaff, (req, res) => {
+router.post("/task-types", requireSettings, (req, res) => {
   try {
     createTaskType(req.body);
   } catch (e) {
@@ -394,12 +412,12 @@ router.post("/task-types", requireStaff, (req, res) => {
 });
 
 // 통합 저장(2026-07-27 인라인 편집) — 섹션 전 행을 한 번에. 행별 검증·건너뜀은 데이터 계층(bulkUpdateTaskTypes) 규약.
-router.post("/task-types/bulk", requireStaff, (req, res) => {
+router.post("/task-types/bulk", requireSettings, (req, res) => {
   bulkUpdateTaskTypes(req.body);
   res.redirect("/settings?s=tasks&flash=saved");
 });
 
-router.post("/task-types/:id", requireStaff, (req, res) => {
+router.post("/task-types/:id", requireSettings, (req, res) => {
   try {
     updateTaskType(Number(req.params.id), req.body);
   } catch (e) {
@@ -409,12 +427,12 @@ router.post("/task-types/:id", requireStaff, (req, res) => {
 });
 
 // 작업 종류 순서 이동(위/아래) — 곡·콘텐츠 빠른추가·드롭다운 순서에 반영.
-router.post("/task-types/:id/move", requireStaff, (req, res) => {
+router.post("/task-types/:id/move", requireSettings, (req, res) => {
   moveTaskType(Number(req.params.id), req.body.dir === "up" ? "up" : "down");
   res.redirect(`/settings?s=tasks#task-type-${req.params.id}`);
 });
 
-router.post("/task-types/:id/delete", requireStaff, (req, res) => {
+router.post("/task-types/:id/delete", requireSettings, (req, res) => {
   deleteTaskType(Number(req.params.id));
   res.redirect("/settings?s=tasks&flash=deleted");
 });

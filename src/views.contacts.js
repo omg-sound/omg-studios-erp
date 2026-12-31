@@ -11,7 +11,7 @@ const { outLink, partyHead, facts, projectRows, sessionRows, invoiceRows } = req
  * (pageHeader의 back은 전 폭에서 보이므로 이건 lg:hidden이라야 데스크톱에서 중복되지 않는다.)
  * @param {{left:string, right:string, hasSelection:boolean, backHref?:string, backLabel?:string}} o
  */
-function contactPanes({ left, right, hasSelection, backHref = "", backLabel = "", widthKey = "clListW", heightClass = "lg:h-[calc(100vh-14rem)]", wideList = false, narrowList = false, rightWide = false }) {
+function contactPanes({ left, right, hasSelection, backHref = "", backLabel = "", widthKey = "clListW", heightClass = "lg:h-[calc(100vh-14rem)]", wideList = false, rightWide = false }) {
   const leftCls = hasSelection ? "hidden lg:flex" : "block lg:flex"; // lg에선 flex-col(검색 고정 + 목록 스크롤)
   const rightCls = hasSelection ? "block" : "hidden lg:block";
   const back = hasSelection && backHref
@@ -27,7 +27,7 @@ function contactPanes({ left, right, hasSelection, backHref = "", backLabel = ""
   // .cl-col-left 한 규칙이라 화면 간 공유되므로, 매출처럼 이름+금액+건수를 담는 목록만 넓히려면 이 훅이 필요하다.
   // 드래그 저장값(--cl-list-w)이 있으면 항상 그쪽이 이긴다(폴백은 미저장일 때만 쓰인다).
   // rightWide = 오른쪽 패널의 읽기 폭 제한(max-w-content) 해제. 2열을 쓰는 외주 정산만.
-  return `<div class="cl-panes${wideList ? " cl-list-wide" : ""}${narrowList ? " cl-list-narrow" : ""} lg:flex lg:gap-2 ${heightClass}" data-cl-panes data-cl-width-key="${esc(widthKey)}">
+  return `<div class="cl-panes${wideList ? " cl-list-wide" : ""} lg:flex lg:gap-2 ${heightClass}" data-cl-panes data-cl-width-key="${esc(widthKey)}">
       <div class="${leftCls} cl-col-left lg:shrink-0 lg:min-h-0 lg:flex-col">${left}</div>
       <div class="cl-resizer hidden lg:block" data-cl-resizer role="separator" aria-orientation="vertical" tabindex="0" aria-label="목록 폭 조절" title="드래그로 목록 폭 조절"></div>
       <div class="${rightCls} min-w-0 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pl-2 lg:pr-1">${back}<div class="${rightWide ? "" : "max-w-content"}">${right}</div></div>

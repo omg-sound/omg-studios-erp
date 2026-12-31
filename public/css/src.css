@@ -489,9 +489,6 @@ html[data-apple] {
      26rem = 좁은 창(<sm) 전체 폭에서 상호가 안 잘리던 폭을 데스크톱 기본값으로(사용자 스샷 기준).
      폴백만 바꾸므로 드래그 저장값(--cl-list-w)이 있으면 그쪽이 이긴다. */
   .cl-panes.cl-list-wide .cl-col-left { width: var(--cl-list-w, 26rem); }
-  /* 반대로 좁게(2026-07-29 환경설정) — 항목 9개·짧은 라벨이라 18rem은 남고, 그 여유가 오른쪽 인라인 편집 표를
-     잘라 순서·삭제 버튼에 손이 안 닿게 만들었다(실측). 폴백만 바꾸므로 드래그 저장값이 있으면 그쪽이 이긴다. */
-  .cl-panes.cl-list-narrow .cl-col-left { width: var(--cl-list-w, 14rem); }
   /* 리사이저는 **선 없이** — 조절 가능함은 커서(col-resize)로만 알린다(2026-07-18 사용자 요청 — hover 파란 선도 제거). */
   .cl-resizer { flex: 0 0 auto; width: 9px; cursor: col-resize; align-self: stretch; }
   .cl-resizer:focus-visible { outline: none; }
@@ -662,6 +659,15 @@ html[data-apple] {
 /* table-layout: fixed = 표를 컨테이너 폭(width:100%)에 정확히 맞춰 열이 절대 밖으로 안 넘침(처리 열 잘림 원천 차단).
    고정 열(체크·상태·번호·금액·발행·처리)은 rem 폭 지정, 이름 열(클라이언트·아티스트·프로젝트)은 나머지 균등 분할·… 로 잘림.
    (이전 auto 레이아웃은 셀 min-content가 컨테이너를 넘겨도 안 줄어들어 오른쪽이 클립됐다.) */
+/* 권한 표(환경설정) — 좁은 화면은 가로로 밀고, 이름은 왼쪽에 붙어 있다. */
+.perm-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.875rem; }
+.perm-table th, .perm-table td { border-bottom: 1px solid rgb(var(--color-border)); white-space: nowrap; }
+.perm-table thead th { padding: 0.5rem 0.75rem; font-weight: 400; color: rgb(var(--color-muted)); }
+.perm-table thead th:not(:first-child) { width: 12%; }
+.perm-table th:first-child { position: sticky; left: 0; z-index: 1; padding: 0 0.75rem 0 0; background: rgb(var(--color-bg)); text-align: left; }
+.perm-table td label { display: flex; min-height: 2.75rem; align-items: center; justify-content: center; cursor: pointer; }
+.perm-table td label:has(:disabled) { cursor: default; opacity: 0.5; }
+
 .inv-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .inv-table th.inv-w-status { width: 4rem; }
 .inv-table th.inv-w-num { width: 7.5rem; }

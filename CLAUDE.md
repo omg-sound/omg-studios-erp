@@ -65,11 +65,16 @@
 |---|---|---|
 | `requireAuth` | 전원 | 보기 |
 | `requireEditor` | 전원(대표 포함) | 프로젝트·세션·작업·연락처·업체·장비 편집 |
-| `requireBilling` | 전원 | 청구서 만들기·보기·삭제·PDF |
-| `requireInvoice` | 치프·대표 | 계산서·입금 처리, 매출, 외주 정산, 청구 CSV |
-| `requireStaff` | 치프·스태프 | 자료 전달, 환경설정(대표에게 숨김) |
+| `requireBilling` | 권한 `bill`(기본 전원) | 청구서 만들기·보기·삭제·PDF, 청구 안 함 |
+| `requireInvoice` | 권한 `tax`(기본 치프·대표) | 계산서·입금 처리, 청구 CSV |
+| `requirePayout` | 권한 `payout`(기본 치프·대표) | 외주 정산 |
+| `requireRevenue` | 권한 `revenue`(기본 치프·대표) | 매출 |
+| `requireDeliver` | 권한 `deliver`(기본 치프·스태프) | 자료 전달 |
+| `requireSettings` | 권한 `settings`(기본 치프·스태프) | 환경설정 |
 | `requireChief` | 치프 | 로그인 계정·웹훅·외주 작업자 마스터·민감 관리 |
 
+- **사람별 권한**(환경설정 › 권한, 치프만 바꾼다): 목록·기본값은 `auth.js`의 `PERMISSIONS`, 저장은 `users.permissions`(NULL=역할 기본값). 화면·메뉴·링크는 역할을 비교하지 말고 `can*` 함수로 가른다. 역할 비교는 자리·순서(대표 메뉴)에만 쓴다.
+- 🔒 치프는 언제나 전부 켜짐. `tax`를 켜면 `bill`도 켜진다. 역할을 바꾸면 그 역할 기본값으로 돌아간다. 회귀 `permissions.test.js`.
 - 치프의 '보기 모드'(`omg_viewas` 쿠키)는 **권한을 낮추기만** 한다. 실제 역할이 치프일 때만 적용한다.
 - 본인 역할은 못 바꾸고, 활성 치프는 항상 1명 이상이어야 한다.
 - 새 라우트의 권한 배선은 `test/smoke.test.js`의 역할별 표에 추가한다.

@@ -2,7 +2,7 @@
 
 const express = require("express");
 const { db } = require("../db");
-const { requireAuth, requireEditor, requireBilling, requireChief, canEdit, isChief, isOwner, isStaffOrChief } = require("../auth");
+const { requireAuth, requireEditor, requireBilling, requireChief, canEdit, canBill, canDeliver, isChief, isOwner } = require("../auth");
 const { config } = require("../config");
 const { asyncHandler } = require("../lib/async");
 const { logAudit } = require("../lib/audit"); // 파괴적·재무 액션 기록(fail-safe)
@@ -147,7 +147,7 @@ router.get("/", requireAuth, (req, res) => {
     const limitQ = Number(req.query.limit) > 0 ? `&limit=${Number(req.query.limit)}` : "";
     const openQ = openId ? `&open=${openId}` : "";
     const listQuery = `/projects?tab=${tab}${keepQ}${limitQ}${openQ}`;
-    list = `<div class="overflow-hidden rounded-lg border border-border/50 bg-surface [&>details:last-child]:border-b-0" data-sort-rows>${projectTableHead()}${cap.shown.map((p) => projectListRow(p, summaries[p.id], { tab, openId, listQuery })).join("")}</div>${cap.more}`;
+    list = `<div class="overflow-hidden rounded-lg border border-border/50 bg-surface [&>details:last-child]:border-b-0" data-sort-rows>${projectTableHead()}${cap.shown.map((p) => projectListRow(p, summaries[p.id], { tab, openId, listQuery, showAmount: canBill(req.user) })).join("")}</div>${cap.more}`;
   }
 
   const action = canCreate ? newProjectMenu(isOwner(req.user)) : "";
@@ -262,8 +262,8 @@ function renderProjectDetail(req, res, p, formState = null, err = "") {
   const tasks = listTaskGroupsForProject(req.user, p.id).groups.flatMap((g) => g.tasks);
   const lastTask = tasks.filter((t) => made.has(`t${t.id}`)).pop() || null;
   const billable = listBillableItems(req.user, { projectId: p.id, showWaived: true });
-  const canDeliver = isStaffOrChief(req.user); // 자료 전달은 대표에게 숨김
-  const files = canDeliver ? listDeliverablesForProject(req.user, p.id).rows : [];
+  const deliver = canDeliver(req.user);
+  const files = deliver ? listDeliverablesForProject(req.user, p.id).rows : [];
   send((req.query.error === "session_invoiced" ? sessionInvoicedModal(p.id) : "") + projectSheet({
     project: p,
     back,
@@ -271,14 +271,15 @@ function renderProjectDetail(req, res, p, formState = null, err = "") {
     tasks,
     billable: billable.groups.length ? billable.groups[0].items : [],
     postprod: !p.internal_support && hasPostprodSessionNeedingBilling(p.id),
-    invoices: listInvoicesForProject(req.user, p.id).rows,
+    invoices: canBill(req.user) ? listInvoicesForProject(req.user, p.id).rows : [],
     managers,
     rooms,
     composer: composer({ managers, rooms, me: (getManagerByUserId(req.user.id) || {}).id || null, project: p, kind: tab === "tracks" || lastTask ? "task" : "session", lastTask, ret: `/projects/${p.id}` }),
     open: { session: tab === "sessions" ? Number(req.query.open) : 0, task: tab === "tracks" ? Number(req.query.expand) : 0 },
     made,
-    deliverables: files.length || (canDeliver && tab === "deliverables") ? deliverablesSection({ project: p, rows: files, isAdmin: true, baseUrl: config.baseUrl }) : "",
-    canDeliver,
+    deliverables: files.length || (deliver && tab === "deliverables") ? deliverablesSection({ project: p, rows: files, isAdmin: true, baseUrl: config.baseUrl }) : "",
+    canDeliver: deliver,
+    canBill: canBill(req.user),
   }), true);
 }
 
@@ -354,7 +355,7 @@ router.post("/tasks/:taskId", requireEditor, (req, res) => {
 // ── 작업 '청구 안 함'(무료 처리) 토글(2026-07-06 사용자 요청 — 리허설 등 의도적 무료 작업) ──
 // 청구 생성 폼(청구 후보 목록)에서만 노출·되돌리기 가능. total_price는 안 건드려(되돌리면 원래 금액 보존).
 // 폼 필드 없는 순수 토글(같은 청구 생성 폼 안 여러 행이 formaction으로 이 라우트를 공유해도 이름 충돌 없음).
-router.post("/tasks/:taskId/waive", requireEditor, (req, res) => {
+router.post("/tasks/:taskId/waive", requireBilling, (req, res) => {
   try {
     const task = setTaskWaived(req.user, Number(req.params.taskId));
     if (!task) return res.status(404).send(errorPage({ code: 404, title: "작업을 찾을 수 없습니다", message: "삭제되었거나 주소가 잘못되었습니다.", user: req.user }));

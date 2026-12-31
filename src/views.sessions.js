@@ -430,7 +430,7 @@ function monthCalendar(ym, sessions, { canEdit = false, openId = null } = {}) {
  * 구글 캘린더식 상세: 아티스트·프로젝트 / 날짜·시간·종류 / 예약·엔지니어·디렉터 / 예상 청구액·소요 / 메모 + 완료 토글 + 프로젝트 링크.
  * 일정 취소는 폼 POST → 캘린더로 복귀(return, 리로드). 서베이(캘린더)에서 안 떠나고 처리.
  */
-function sessionCardModal(s, { canEdit = false } = {}) {
+function sessionCardModal(s, { canEdit = false, canBill = true } = {}) {
   const ret = `/sessions?view=calendar&month=${esc(String(s.session_date || "").slice(0, 7))}`;
   const directors = listSessionDirectors(s.id);
   const engineers = listSessionEngineers(s.id);
@@ -446,7 +446,7 @@ function sessionCardModal(s, { canEdit = false } = {}) {
   if (directors.length) lines.push(`디렉터 ${directors.map((d) => esc(personLabel(d.name, d.activity_name))).join(", ")}`);
   if (s.memo) lines.push(esc(s.memo));
   const mins = s.all_day ? 0 : minutesBetween(s.start_time, s.end_time);
-  const bill = s.invoiced && s.billed_amount ? `청구액 ${formatKRW(s.billed_amount)}` : "";
+  const bill = canBill && s.invoiced && s.billed_amount ? `청구액 ${formatKRW(s.billed_amount)}` : "";
   const statusBadge = s.status === "취소"
     ? `<span class="badge ${SESSION_STATUS_BADGE[s.status] || "bg-muted/10 text-muted"}">${esc(s.status)}</span>` : "";
   // 일정 취소/해제(편집자만) — 라벨에 목적어를 붙인 이유는 sessionRow 쪽 주석 참조(2026-07-20).

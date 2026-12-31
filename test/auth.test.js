@@ -10,7 +10,7 @@ process.env.DB_PATH = tempDbPath();
 const test = require("node:test");
 const assert = require("node:assert");
 
-const { canEdit, isStaffOrChief, canInvoice, requireEditor, requireStaff, requireInvoice, attachUser, VIEWAS_COOKIE } = require("../src/auth");
+const { canEdit, canInvoice, canDeliver, canSettings, permsOf, normalizePerms, requireEditor, requireDeliver, requireInvoice, attachUser, VIEWAS_COOKIE } = require("../src/auth");
 
 const OWNER = { role: "owner" };
 const CHIEF = { role: "chief" };
@@ -54,11 +54,22 @@ test("canEdit: 치프·스태프·대표 true / 비로그인 false (2026-07-07 �
   assert.strictEqual(canEdit({ role: "client" }), false);
 });
 
-test("isStaffOrChief: 치프·스태프 true / 대표 false (자료 전달·관리 숨김)", () => {
-  assert.strictEqual(isStaffOrChief(CHIEF), true);
-  assert.strictEqual(isStaffOrChief(STAFF), true);
-  assert.strictEqual(isStaffOrChief(OWNER), false);
-  assert.strictEqual(isStaffOrChief(null), false);
+test("자료 전달·환경설정: 기본은 치프·스태프만", () => {
+  for (const f of [canDeliver, canSettings]) {
+    assert.deepStrictEqual([CHIEF, STAFF, OWNER, null].map(f), [true, true, false, false]);
+  }
+});
+
+test("사람별 권한: 값이 없으면 역할 기본값, 있으면 그 목록만, 치프는 언제나 전부", () => {
+  const all = permsOf(CHIEF);
+  assert.deepStrictEqual(all, ["bill", "tax", "payout", "revenue", "deliver", "settings"]);
+  assert.deepStrictEqual(permsOf(OWNER), ["bill", "tax", "payout", "revenue"]);
+  assert.deepStrictEqual(permsOf(STAFF), ["bill", "deliver", "settings"]);
+  assert.deepStrictEqual(permsOf({ role: "staff", permissions: "revenue" }), ["revenue"]);
+  assert.deepStrictEqual(permsOf({ role: "staff", permissions: "" }), [], "빈 값 = 전부 꺼짐(기본값으로 돌아가지 않는다)");
+  assert.deepStrictEqual(permsOf({ role: "chief", permissions: "" }), all);
+  assert.deepStrictEqual(permsOf({ role: "client", permissions: "bill" }), []);
+  assert.deepStrictEqual(normalizePerms(["tax", "없는것"]), ["bill", "tax"], "계산서·입금은 청구서를 함께 켠다");
 });
 
 test("canInvoice: 치프·대표 true / 스태프·비로그인 false", () => {
@@ -74,12 +85,12 @@ test("requireEditor: 대표(owner)도 통과(2026-07-07 대표 개방)", () => {
   assert.strictEqual(r.status, null);
 });
 
-test("requireStaff: 대표(owner)는 403 차단(자료 전달·관리) / 치프·스태프 통과", () => {
-  const owner = runGate(requireStaff, OWNER, { path: "/deliverables", accepts: () => "html" });
+test("requireDeliver: 대표(owner)는 403 차단 / 치프·스태프 통과", () => {
+  const owner = runGate(requireDeliver, OWNER, { path: "/deliverables", accepts: () => "html" });
   assert.strictEqual(owner.next, false, "owner 는 자료 전달·관리 접근 불가");
   assert.strictEqual(owner.status, 403);
-  const chief = runGate(requireStaff, CHIEF);
-  const staff = runGate(requireStaff, STAFF);
+  const chief = runGate(requireDeliver, CHIEF);
+  const staff = runGate(requireDeliver, STAFF);
   assert.strictEqual(chief.next, true);
   assert.strictEqual(staff.next, true);
 });
@@ -115,6 +126,7 @@ test("attachUser 보기 모드: 치프+쿠키(staff) → 역할 축소·real_rol
   const asStaff = run(chiefId, "staff");
   assert.equal(asStaff.role, "staff", "치프의 보기 모드=스태프");
   assert.equal(asStaff.real_role, "chief", "실제 역할 보존");
+  assert.deepStrictEqual(permsOf(asStaff), permsOf(STAFF), "그 역할의 기본 권한으로 보인다");
   const asOwner = run(chiefId, "owner");
   assert.equal(asOwner.role, "owner");
   assert.equal(run(chiefId, "chief").real_role, undefined, "무효 값은 원 역할 그대로");

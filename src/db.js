@@ -402,6 +402,7 @@ function init() {
 
   addColumn("users", "active", "INTEGER NOT NULL DEFAULT 1");
   addColumn("users", "last_login", "TEXT"); // 마지막 로그인 시각(ISO) — 계정 위생(안 쓰는 계정 식별, 2026-07-09 관리 개선)
+  addColumn("users", "permissions", "TEXT"); // 사람별 권한(쉼표 목록, auth.js PERMISSIONS). NULL=역할 기본값, ''=전부 꺼짐
   // 접속 IP(2026-07-20 사용자 요청 '아이피도 남기자'). **인증 기록(auth.login/access/deny)에만** 채운다 —
   // 파괴적·재무 액션은 이미 계정으로 추적되고, 감사 로그 target의 '민감정보 금지' 성격을 흐리지 않기 위해 별도 컬럼으로 뒀다
   // (target에 끼우면 200자 절단 대상이 되고 기존 요약과 섞인다).

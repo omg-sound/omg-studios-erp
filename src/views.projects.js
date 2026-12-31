@@ -78,7 +78,6 @@ function projectIdentity(p) {
  *  - 청구 필요 탭  → 청구 탭 직행
  *  - 진행 중 탭    → 세션 일정. 세션이 하나도 없고 곡·콘텐츠만 있으면 곡·콘텐츠 탭.
  *  - 완료 탭·그 외 → 기본(정보 탭)
- * 청구 탭은 canBill(치프·대표·스태프=전원)이라 권한으로 막히지 않는다.
  */
 function projectRowHref(p, tab, listQuery = "") {
   const base = `/projects/${p.id}`;
@@ -149,7 +148,7 @@ function projectTableHead() {
  *  - 다음 세션=진행 중 탭만(디데이 pill), 금액=프로젝트 버짓(청구 필요 탭은 '청구 필요 N' 배지 병기), 작성일=전 탭.
  *  - 반응형: <640px면 thead 숨기고 아티스트·프로젝트 + 탭 값만 2줄 카드(제작사·PM·작성일 숨김).
  */
-function projectListRow(p, summary, { tab = "active", openId = null, listQuery = "" } = {}) {
+function projectListRow(p, summary, { tab = "active", openId = null, listQuery = "", showAmount = true } = {}) {
   const href = projectRowHref(p, tab, listQuery);
   const dash = '<span class="text-muted">—</span>';
   // sortVal = 정렬 원값(헤더 클릭 정렬). **항상 명시한다** — 보이는 텍스트로 정렬하면 틀리는 열이 많다:
@@ -166,7 +165,7 @@ function projectListRow(p, summary, { tab = "active", openId = null, listQuery =
   const title = esc(titleRaw);
   const pm = esc(pmRaw);
   const next = tab === "active" ? nextSessionLine(p) : ""; // 다음 세션·디데이 = 진행 중 탭만(완료·청구필요는 next_session_date 없음)
-  const amt = projectAmount(p);
+  const amt = showAmount ? projectAmount(p) : 0; // 청구서 권한이 없으면 금액을 감춘다
   const amount = amt ? formatKRW(amt) : "";
   // 미청구가 있으면 어느 탭에서든 배지(2026-07-23) — 예전엔 청구 필요 탭에만 띄워서, 다가오는 세션이 하나라도
   // 있으면(=진행 중 탭) 이미 끝난 세션의 미청구가 어디에도 안 보였다. 장기 앨범일수록 청구가 늦어지던 원인.

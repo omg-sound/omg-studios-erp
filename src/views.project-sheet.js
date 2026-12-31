@@ -32,22 +32,22 @@ function sessionState(s, item, internal) {
   return { text: "" };
 }
 
-function stateCell(st) {
+function stateCell(st, canBill) {
   const tone = st.tone === "open" ? "font-medium text-fg" : st.tone === "warn" ? "text-warning" : "text-muted";
-  return `<span class="sheet-state ${tone}">${st.amount ? `<span class="tabular">${formatKRW(st.amount)}</span> ` : ""}${esc(st.text)}</span>`;
+  return `<span class="sheet-state ${tone}">${st.amount && canBill ? `<span class="tabular">${formatKRW(st.amount)}</span> ` : ""}${esc(st.text)}</span>`;
 }
 
-function checkbox(item, label) {
-  if (!item || item.waived) return `<span class="sheet-check" aria-hidden="true"></span>`;
+function checkbox(item, label, canBill) {
+  if (!canBill || !item || item.waived) return `<span class="sheet-check" aria-hidden="true"></span>`;
   return `<label class="sheet-check"><input type="checkbox" name="items" value="${esc(item.key)}" form="bill-form" aria-label="${esc(label)} 고르기" data-sheet-item${item.future ? " data-confirm-pending" : ""} /></label>`;
 }
 
 /** 줄 하나. body가 있으면 눌러서 펼치고, 없으면(청구됨) 읽기 전용. */
-function row({ id, item, label, cells, body = "", open = false, made = false, dim = false }) {
+function row({ id, item, label, canBill, cells, body = "", open = false, made = false, dim = false }) {
   const cls = `sheet-cells${made ? " sheet-made" : ""}${dim ? " opacity-60" : ""}`;
   return `
     <div class="sheet-row">
-      ${checkbox(item, label)}
+      ${checkbox(item, label, canBill)}
       ${body
         ? `<details id="${id}" class="min-w-0 flex-1"${open ? " open" : ""}><summary class="row-link ${cls}">${cells}</summary><div class="sheet-edit">${body}</div></details>`
         : `<div id="${id}" class="min-w-0 flex-1 ${cls}">${cells}</div>`}
@@ -65,7 +65,7 @@ function actions(buttons) {
 const postForm = (id, action, { confirm = "", fields = {} } = {}) =>
   `<form id="${id}" method="post" action="${action}" class="hidden"${confirm ? ` data-confirm="${esc(confirm)}"` : ""}>${Object.entries(fields).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}" />`).join("")}</form>`;
 
-function sessionRow(s, { item, managers, rooms, internal, open, made }) {
+function sessionRow(s, { item, managers, rooms, internal, open, made, canBill }) {
   const engineers = listSessionEngineers(s.id);
   const directors = listSessionDirectors(s.id);
   const room = s.room_id ? rooms.find((r) => Number(r.id) === Number(s.room_id)) || getRoom(s.room_id) : null;
@@ -76,26 +76,26 @@ function sessionRow(s, { item, managers, rooms, internal, open, made }) {
     <span class="sheet-date">${esc(shortDate(s.session_date))}</span>
     <span class="sheet-main"><span class="font-medium">${esc(s.session_type)}</span> <span class="tabular">${timeLabel(s)}</span>${place ? `<span class="text-muted"> · ${esc(place)}</span>` : ""}${sub ? `<span class="block truncate text-xs text-muted">${esc(sub)}</span>` : ""}</span>
     <span class="sheet-who">${esc(engineers.map((e) => e.name).join(", "))}</span>
-    ${stateCell(sessionState(s, item, internal))}`;
+    ${stateCell(sessionState(s, item, internal), canBill)}`;
   const label = `${shortDate(s.session_date)} ${s.session_type}`;
-  if (s.invoiced) return row({ id: `sess-${s.id}`, item, label, cells, made });
+  if (s.invoiced) return row({ id: `sess-${s.id}`, item, label, canBill, cells, made });
   const back = `/projects/${s.project_id}?tab=sessions&open=${s.id}`;
   const body = `
     ${postForm(`del-sess-${s.id}`, `/sessions/${s.id}/delete`, { confirm: "이 세션을 삭제할까요?" })}
     ${postForm(`cancel-sess-${s.id}`, `/sessions/${s.id}/status`, canceled
       ? { fields: { status: "예정", return: back } }
       : { confirm: "이 세션을 취소할까요? 구글 캘린더에는 '(취소)' 표시로 남습니다.", fields: { status: "취소", return: back } })}
-    ${postForm(`waive-sess-${s.id}`, `/sessions/${s.id}/waive`, { fields: { return: back } })}
+    ${canBill ? postForm(`waive-sess-${s.id}`, `/sessions/${s.id}/waive`, { fields: { return: back } }) : ""}
     <form method="post" action="/sessions/${s.id}" class="composer composer-flat composer-untitled" data-session-form data-session-id="${s.id}" data-dirty-form>
       <input type="hidden" name="status" value="${esc(s.status || "예정")}" />
       ${sessionFieldset({ managers, rooms, s, engineers, directors, booker: sessionBookerOptions(managers, s) })}
       ${actions([
         { form: `del-sess-${s.id}`, label: "삭제", danger: true },
         { form: `cancel-sess-${s.id}`, label: canceled ? "일정 취소 해제" : "일정 취소" },
-        ...(internal || canceled ? [] : [{ form: `waive-sess-${s.id}`, label: s.waived ? "청구하기" : "청구 안 함" }]),
+        ...(internal || canceled || !canBill ? [] : [{ form: `waive-sess-${s.id}`, label: s.waived ? "청구하기" : "청구 안 함" }]),
       ])}
     </form>`;
-  return row({ id: `sess-${s.id}`, item, label, cells, body, open, made, dim: canceled });
+  return row({ id: `sess-${s.id}`, item, label, canBill, cells, body, open, made, dim: canceled });
 }
 
 function taskFields(t, managers, sameSong) {
@@ -116,28 +116,28 @@ function taskFields(t, managers, sameSong) {
       ${legacy ? `<input type="hidden" name="engineer_name" value="${esc(legacy)}" />` : ""}`;
 }
 
-function taskRow(t, { project, item, managers, sameSong, open, made }) {
+function taskRow(t, { project, item, managers, sameSong, open, made, canBill }) {
   const internal = !!project.internal_support;
   const state = t.is_invoiced ? { text: "청구됨", amount: t.total_price || 0 } : t.waived ? { text: "청구 안 함" } : item ? { text: "미청구", tone: "open" } : { text: "" };
   const title = t.song_title || project.title;
   const cells = `
     <span class="sheet-main sheet-main-first"><span class="font-medium">${esc(title)}</span> ${esc(taskTypeLabel(t.task_type))}${t.song_artist || t.work_date ? `<span class="block truncate text-xs text-muted">${esc([t.song_artist, shortDate(t.work_date)].filter(Boolean).join(" · "))}</span>` : ""}</span>
     <span class="sheet-who">${esc(t.engineer_name || "")}</span>
-    ${stateCell(state)}`;
+    ${stateCell(state, canBill)}`;
   const label = `${title} ${taskTypeLabel(t.task_type)}`;
-  if (t.is_invoiced) return row({ id: `task-${t.id}`, item, label, cells, made });
+  if (t.is_invoiced) return row({ id: `task-${t.id}`, item, label, canBill, cells, made });
   const back = `/projects/${project.id}?tab=tracks&expand=${t.id}`;
   const body = `
     ${postForm(`del-task-${t.id}`, `/projects/tasks/${t.id}/delete`, { confirm: "이 작업을 삭제할까요?" })}
-    ${postForm(`waive-task-${t.id}`, `/projects/tasks/${t.id}/waive`, { fields: { return: back } })}
+    ${canBill ? postForm(`waive-task-${t.id}`, `/projects/tasks/${t.id}/waive`, { fields: { return: back } }) : ""}
     <form method="post" action="/projects/tasks/${t.id}" id="task-form-${t.id}" class="composer composer-flat composer-untitled" data-dirty-form>
       ${taskFields(t, managers, sameSong)}
       ${actions([
         { form: `del-task-${t.id}`, label: "삭제", danger: true },
-        ...(internal ? [] : [{ form: `waive-task-${t.id}`, label: t.waived ? "청구하기" : "청구 안 함" }]),
+        ...(internal || !canBill ? [] : [{ form: `waive-task-${t.id}`, label: t.waived ? "청구하기" : "청구 안 함" }]),
       ])}
     </form>`;
-  return row({ id: `task-${t.id}`, item, label, cells, body, open, made });
+  return row({ id: `task-${t.id}`, item, label, canBill, cells, body, open, made });
 }
 
 /** 줄 묶음 — 청구 끝난 줄이 많으면 접어 남은 일을 먼저 보인다. rows = [{html, billed, target}] */
@@ -207,19 +207,20 @@ function invoiceList(p, invoices) {
  * @param {Array} o.billable listBillableItems({projectId, showWaived:true})의 항목
  * @param {{session?:number, task?:number}} o.open 펼칠 줄   @param {Set<string>} o.made 방금 추가한 줄("s12"·"t34")
  * @param {string} o.deliverables 자료 전달 목록(있을 때만)   @param {boolean} o.canDeliver
+ * @param {boolean} o.canBill 아니면 금액·청구 단추·청구서 목록이 없다
  */
-function projectSheet({ project, sessions, tasks, billable, postprod, invoices, managers, rooms, composer, open = {}, made = new Set(), deliverables = "", canDeliver = false, back }) {
+function projectSheet({ project, sessions, tasks, billable, postprod, invoices, managers, rooms, composer, open = {}, made = new Set(), deliverables = "", canDeliver = false, canBill = true, back }) {
   const items = new Map(billable.map((i) => [i.key, i]));
   const internal = !!project.internal_support;
   const songs = new Map();
   for (const t of tasks) if (!t.is_invoiced) songs.set(t.song_title || "", (songs.get(t.song_title || "") || 0) + 1);
   const sessionRows = sessions.map((s) => ({
     billed: s.invoiced, target: open.session === s.id,
-    html: sessionRow(s, { item: items.get(`s${s.id}`), managers, rooms, internal, open: open.session === s.id, made: made.has(`s${s.id}`) }),
+    html: sessionRow(s, { item: items.get(`s${s.id}`), managers, rooms, internal, open: open.session === s.id, made: made.has(`s${s.id}`), canBill }),
   }));
   const taskRows = tasks.map((t) => ({
     billed: !!t.is_invoiced, target: open.task === t.id,
-    html: taskRow(t, { project, item: items.get(`t${t.id}`), managers, sameSong: songs.get(t.song_title || "") || 0, open: open.task === t.id, made: made.has(`t${t.id}`) }),
+    html: taskRow(t, { project, item: items.get(`t${t.id}`), managers, sameSong: songs.get(t.song_title || "") || 0, open: open.task === t.id, made: made.has(`t${t.id}`), canBill }),
   }));
   const postprodNote = postprod ? `${POSTPROD_SESSION_TYPES.join("·")} 세션은 작업을 추가해야 청구할 수 있습니다.` : "";
   return `
@@ -229,7 +230,7 @@ function projectSheet({ project, sessions, tasks, billable, postprod, invoices, 
         ${composer}
         ${section("세션", "sessions", sessionRows, { note: postprodNote })}
         ${section("작업", "tasks", taskRows)}
-        ${billBar(project, billable)}
+        ${canBill ? billBar(project, billable) : ""}
         ${deliverables ? `<div id="deliverables" class="mt-8">${deliverables}</div>` : ""}
       </div>
       <aside class="min-w-0">

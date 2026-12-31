@@ -3,7 +3,7 @@
 const fs = require("fs");
 const express = require("express");
 const { db } = require("../db");
-const { requireEditor } = require("../auth");
+const { requireEditor, canBill } = require("../auth");
 const { COMPANY_ROLES } = require("../config");
 const {
   listClients, getParty, listProjectsForParty,
@@ -445,12 +445,12 @@ router.get("/:id", asyncHandler(async (req, res) => {
   const retQ = String(req.query.return || "");
   const ret = safePath(retQ);
   const clientsBackHref = ret || (fromOk ? `/clients?${from}` : "/clients");
-  const right = await readPaneForClient(c);
+  const right = await readPaneForClient(c, req.user);
   res.send(renderClients(req, c, right, clientsBackHref));
 }));
 
 // 읽기 패널 — 상세 데이터 조회 + clientReadView 조립(연락처 readPaneFor와 대칭). c=조직 party. storage.exists가 async라 이 함수도 async.
-async function readPaneForClient(c) {
+async function readPaneForClient(c, user) {
   const isCompany = c.kind === "company";
   const files = listClientFiles(c.id);
   let bizLicenseOk = false;
@@ -461,7 +461,7 @@ async function readPaneForClient(c) {
   }
   const opts = {
     projects: listProjectsForParty(c.id), // c.id(숫자)를 넘겨야 함 — 객체를 넘기면 Number(c)=NaN이라 매칭 0
-    invoices: listInvoicesForParty(c.id),
+    invoices: canBill(user) ? listInvoicesForParty(c.id) : [],
     editHref: `/clients/${c.id}/edit`,
   };
   if (isCompany) {

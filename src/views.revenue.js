@@ -273,14 +273,15 @@ function issuedDayLabel(ymd) {
  *   `mid`는 **이미 빌드된 HTML**(배지 등) — 호출부가 esc 책임을 진다(listRow의 left/right와 같은 관례).
  */
 function revItemRow(it) {
-  return `<a href="${esc(it.href)}" target="_blank" rel="noopener" class="rev-item row-link border-b border-border px-2 py-2.5">
+  const [open, close] = it.href ? [`<a href="${esc(it.href)}" target="_blank" rel="noopener" class="rev-item row-link`, "</a>"] : [`<div class="rev-item`, "</div>"];
+  return `${open} border-b border-border px-2 py-2.5">
       <span class="rev-item-day tabular text-xs text-muted">${esc(issuedDayLabel(it.date))}</span>
       <span class="rev-item-kind truncate text-sm">${it.mid}</span>
       <span class="rev-item-name min-w-0 truncate text-sm" title="${esc(it.detail ? `${it.name} · ${it.detail}` : it.name)}">
         <span class="font-medium">${esc(it.name)}</span>${it.detail ? ` <span class="text-muted">· ${esc(it.detail)}</span>` : ""}
       </span>
       <span class="rev-item-amt tabular text-sm font-semibold">${formatKRW(it.amount)}</span>
-    </a>`;
+    ${close}`;
 }
 
 /**
@@ -335,7 +336,8 @@ function revStaffDetail(data) {
 }
 
 // 청구처 상세 — 월별 그룹(최신 월 우선). 월 소계는 매출(공급가)만(청구처엔 외주지급 개념이 없다).
-function revPayerDetail(data) {
+/** `openInvoice`=청구서를 볼 수 있는 사람인지(아니면 줄에 링크가 없다). */
+function revPayerDetail(data, { openInvoice = true } = {}) {
   const { invoices, supply, invoice_cnt } = data;
   // 방어적 정렬(발행일 내림차순) — revStaffDetail과 동일 수준: 데이터 레이어 SQL 정렬(ORDER BY issued_date DESC)이
   // 진실원천이지만, 그게 바뀌어도 같은 달이 여러 그룹으로 쪼개지는 조용한 회귀가 나지 않게 뷰에서도 보장한다.
@@ -351,7 +353,7 @@ function revPayerDetail(data) {
   // 라인이 여러 개면 세부를 'N개 항목'으로 접는다(실측 18건 중 1건뿐이라 드문 경우).
   const groups = groupByMonth(items).map((g) => `${monthHeader(g)}
     ${g.items.map(({ inv }) => revItemRow({
-      href: `/invoices/${inv.id}`,
+      href: openInvoice ? `/invoices/${inv.id}` : "",
       date: inv.issued_date,
       mid: `<span title="${esc(inv.work_kind || "")}">${esc(inv.work_kind || "")}</span>`,
       name: rowName(inv.artist, inv.project_title) || `청구 #${inv.id}`,

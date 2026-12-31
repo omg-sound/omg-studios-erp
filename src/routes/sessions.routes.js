@@ -1,7 +1,7 @@
 "use strict";
 
 const express = require("express");
-const { requireAuth, requireEditor, canEdit } = require("../auth");
+const { requireAuth, requireEditor, requireBilling, canEdit, canBill } = require("../auth");
 const {
   getRoom,
   listScheduleRows,
@@ -215,7 +215,7 @@ router.get("/sessions", requireAuth, (req, res) => {
 router.get("/sessions/:id/card", requireAuth, (req, res) => {
   const s = getSessionCard(req.user, Number(req.params.id));
   if (!s) return res.status(404).send('<div class="card m-4 text-sm text-muted">세션을 찾을 수 없습니다.</div>');
-  res.send(sessionCardModal(s, { canEdit: canEdit(req.user) }));
+  res.send(sessionCardModal(s, { canEdit: canEdit(req.user), canBill: canBill(req.user) }));
 });
 
 // ── 장소 주소 자동완성(JSON) — Google Places API(New) 백엔드 프록시 ──
@@ -373,7 +373,7 @@ router.post("/sessions/:id/status", requireEditor, asyncHandler(async (req, res)
 
 // ── 세션 '청구 안 함'(무료 처리) 토글(2026-07-06 사용자 요청 — 리허설 등 의도적 무료 세션) ──
 // 청구 생성 폼(청구 후보 목록)에서만 노출·되돌리기 가능.
-router.post("/sessions/:id/waive", requireEditor, (req, res) => {
+router.post("/sessions/:id/waive", requireBilling, (req, res) => {
   let r;
   try {
     r = setSessionWaived(req.user, Number(req.params.id));

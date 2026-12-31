@@ -1462,6 +1462,16 @@ function sortCellValue(cell) {
   });
 })();
 
+// 권한 표 — 계산서·입금은 청구서를 볼 수 있어야 쓸 수 있다(서버 normalizePerms와 같은 규칙).
+// 저장 감시(아래 data-dirty-form)보다 먼저 등록해 바뀐 값으로 비교되게 한다.
+document.addEventListener("change", function (e) {
+  var box = e.target.closest && e.target.closest("[data-perm-form] [data-perm]");
+  if (!box) return;
+  var other = function (key) { return box.closest("[data-perm-row]").querySelector('[data-perm="' + key + '"]'); };
+  if (box.dataset.perm === "tax" && box.checked) other("bill").checked = true;
+  if (box.dataset.perm === "bill" && !box.checked) other("tax").checked = false;
+});
+
 // 저장 폼 공통([data-dirty-form] + [data-dirty-save]): 변경이 없으면 저장 버튼이 흐리게(비활성),
 // 변경이 생기면 강조(하이라이트 링)로 저장을 유도. [data-dirty-hint]가 있으면 '저장되지 않은 변경사항' 표시.
 // form.elements를 스냅샷 비교 → form= 속성으로 폼 밖에 연결된 컨트롤(작업 헤더 상태 select 등)도 감지.

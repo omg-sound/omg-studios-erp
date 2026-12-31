@@ -1,7 +1,7 @@
 "use strict";
 
 const express = require("express");
-const { requireEditor, canInvoice } = require("../auth");
+const { requireEditor, canBill, canPayout } = require("../auth");
 const {
   listContacts, peopleCounts,
   getParty,
@@ -365,7 +365,7 @@ function renderContacts(req, sel, rightHtml) {
   return layout({ title: sel ? sel.name : "연락처", user: req.user, current: "/contacts", body, wide: true, recent: sel ? { cat: "연락처", label: sel.name, href: `/contacts/${sel.id}` } : null });
 }
 
-/** 읽기 패널 — 상세 데이터 조회. 정산 링크는 볼 수 있는 사람(치프·대표)에게만. */
+/** 읽기 패널 — 상세 데이터 조회. 정산 링크는 볼 수 있는 사람에게만. */
 function readPaneFor(c, user) {
   const manager = getManagerByPartyId(c.id);
   return contactReadView(c, {
@@ -373,9 +373,9 @@ function readPaneFor(c, user) {
     group: c.group_id ? groupOfParty(c.id) : null,
     projects: listProjectsForParty(c.id),
     sessions: listSessionsForParty(c.id),
-    invoices: listInvoicesForParty(c.id), // 이 사람이 청구처인 청구서(개인 현금영수증 결제 확인)
+    invoices: canBill(user) ? listInvoicesForParty(c.id) : [], // 이 사람이 청구처인 청구서(개인 현금영수증 결제 확인)
     ownedOrgs: orgsWithOwnerParty(c.id),
-    workerHref: manager && manager.user_id == null && canInvoice(user) ? `/workers/${manager.id}` : "",
+    workerHref: manager && manager.user_id == null && canPayout(user) ? `/workers/${manager.id}` : "",
     editHref: `/contacts/${c.id}/edit`,
   });
 }

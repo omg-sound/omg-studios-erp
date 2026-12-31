@@ -3,7 +3,7 @@
 const fs = require("fs");
 const express = require("express");
 const { db, encrypt, decrypt } = require("../db");
-const { requireInvoice, requireChief, isChief } = require("../auth");
+const { requirePayout, requireChief, isChief } = require("../auth");
 const {
   listProjectManagers, getWorker, setTaskPayout, syncManagerToParty, ensurePartyForManager, formatPhone,
   listWorkerFiles, getWorkerFile, upsertWorkerFile, deleteWorkerFile,
@@ -22,7 +22,7 @@ const { withTx } = require("../lib/tx");
 const { todayYmd, isValidYmd } = require("../lib/date");
 
 const router = express.Router();
-// 권한 분리(2026-07-03, 사용자 결정): 열람·상세·정산(지급 처리/취소) = 치프·대표(requireInvoice, 재무 성격),
+// 권한 분리(2026-07-03, 사용자 결정): 열람·상세·정산(지급 처리/취소) = 치프·대표(requirePayout, 재무 성격),
 // 마스터(추가·삭제·정보수정) = 치프(requireChief). 스태프는 /workers 미노출 — 외주 지급단가(worker_rate)는
 // 작업 편집(requireEditor)에서 입력하고, 실제 지급/정산은 대표·치프가 이 화면에서 실행한다.
 
@@ -48,13 +48,13 @@ function renderWorkers(req, sel, right = "") {
   return layout({ title: sel ? sel.name : "외주 정산", user: req.user, current: "/workers", body, wide: true });
 }
 
-router.get("/", requireInvoice, (req, res) => {
+router.get("/", requirePayout, (req, res) => {
   res.send(renderWorkers(req, null));
 });
 
 // 정산 CSV 내보내기(회계 — 외주 원천징수 신고). 지급 완료분 전체(지급일 열로 세무사가 지급월 필터).
-// **`/:id`보다 위에 등록**(문자 라우트가 param 라우트보다 먼저 매칭되도록). requireInvoice(치프·대표).
-router.get("/export.csv", requireInvoice, (req, res) => {
+// **`/:id`보다 위에 등록**(문자 라우트가 param 라우트보다 먼저 매칭되도록). requirePayout.
+router.get("/export.csv", requirePayout, (req, res) => {
   const { payoutExportRows, payoutCsv } = require("../data");
   const csv = payoutCsv(payoutExportRows());
   const fname = "외주정산_전체.csv";
@@ -132,7 +132,7 @@ router.post("/:id/edit", requireChief, (req, res) => {
 });
 
 // ── 작업자 한 명의 정산 ──
-router.get("/:id", requireInvoice, asyncHandler(async (req, res) => {
+router.get("/:id", requirePayout, asyncHandler(async (req, res) => {
   const w = getWorker(Number(req.params.id));
   if (!w) return res.status(404).send(errorPage({ code: 404, title: "외주 작업자를 찾을 수 없습니다", message: "삭제되었거나 주소가 잘못되었습니다.", user: req.user }));
   const chief = isChief(req.user);
@@ -149,8 +149,8 @@ router.get("/:id", requireInvoice, asyncHandler(async (req, res) => {
 }));
 
 // ── 지급 취소 — 취소만 한다(두 번 눌러도 다시 지급되지 않게). 지급은 payout-all 하나다. ──
-router.post("/:id/payout/:taskId", requireInvoice, (req, res) => cancelPayout(req, res, "t"));
-router.post("/:id/session-payout/:sessionId", requireInvoice, (req, res) => cancelPayout(req, res, "s"));
+router.post("/:id/payout/:taskId", requirePayout, (req, res) => cancelPayout(req, res, "t"));
+router.post("/:id/session-payout/:sessionId", requirePayout, (req, res) => cancelPayout(req, res, "s"));
 function cancelPayout(req, res, kind) {
   const w = getWorker(Number(req.params.id));
   if (!w) return res.status(404).send("외주 작업자를 찾을 수 없습니다.");
@@ -165,7 +165,7 @@ function cancelPayout(req, res, kind) {
 
 // ── 지급 처리 — 고른 것(items)만, 안 골랐으면 화면에 보였던 미지급 전부(all). ──
 // 지금 미지급이고 이 작업자의 것만 바꾼다. 화면을 연 뒤 새로 생긴 항목은 보지 못했으니 지급하지 않는다.
-router.post("/:id/payout-all", requireInvoice, (req, res) => {
+router.post("/:id/payout-all", requirePayout, (req, res) => {
   const w = getWorker(Number(req.params.id));
   if (!w) return res.status(404).send("외주 작업자를 찾을 수 없습니다.");
   const paidOn = isValidYmd(String(req.body.paid_on || "")) ? String(req.body.paid_on) : todayYmd(); // 실제 이체일

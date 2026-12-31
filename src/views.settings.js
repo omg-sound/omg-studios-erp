@@ -4,7 +4,7 @@
 
 const { bookerOptions } = require("./views.sessions"); // 목록에 없는 값 보존까지 세션 폼과 같은 옵션
 const { db } = require("./db");
-const { isChief } = require("./auth");
+const { isChief, PERMISSIONS, permsOf } = require("./auth");
 const { config, ROLES, ROLE_LABELS } = require("./config");
 const {
   listProjectManagers,
@@ -15,7 +15,7 @@ const {
   getProMinutes,
   getDefaultBooker,
 } = require("./data");
-const { esc, formatBytes } = require("./views");
+const { esc, formatBytes, tabBar } = require("./views");
 const { facts, fieldRow } = require("./views.party");
 const drive = require("./drive");
 const calendar = require("./calendar");
@@ -38,10 +38,10 @@ const AUDIT_LABELS = {
   "auth.deny": "로그인 거부",
   "session.delete": "세션 삭제",
   "project.delete": "프로젝트 삭제",
+  "user.role": "역할 변경",
+  "user.perm": "권한 변경",
 };
 
-/** 화면 제목 = 메뉴 이름. 화면마다 하나. */
-const paneTitle = (key) => `<h2 class="mb-4 text-xl font-semibold">${esc(SETTINGS_NAV.find((i) => i.key === key).label)}</h2>`;
 /** 화면 안의 구역 — 제목 줄(오른쪽에 버튼 하나)과 줄들. */
 const block = (title, inner, action = "") => `<section class="mt-8 first:mt-0"><div class="flex min-h-[2.75rem] items-center justify-between gap-3 border-b border-border text-sm"><h3 class="font-semibold">${title}</h3>${action}</div>${inner}</section>`;
 const NONE = `<p class="py-2.5 text-sm text-muted">없음</p>`;
@@ -104,15 +104,14 @@ function peopleTab(currentUser) {
           <button class="btn-ghost shrink-0" type="submit">추가</button>
         </form>`
     : "";
-  return `${paneTitle("users")}<div class="border-t border-border">${listUsers().map((u) => userRow(u, currentUser, chief)).join("") || NONE}</div>${add}`;
+  return `<div>${listUsers().map((u) => userRow(u, currentUser, chief)).join("") || NONE}</div>${add}`;
 }
 
 /** 작업 종류 화면 — 후반작업 카탈로그(금액 없음). */
 function taskTypesPane() {
   const rows = listTaskTypes({ includeInactive: true });
   return `
-      <section id="task-types-section">${paneTitle("tasks")}
-        ${rows.length ? `<form method="post" action="/settings/task-types/bulk" id="task-types-bulk-form" data-dirty-form>
+      <section id="task-types-section">    ${rows.length ? `<form method="post" action="/settings/task-types/bulk" id="task-types-bulk-form" data-dirty-form>
           <div class="space-y-1.5">${rows.map(taskTypeRow).join("")}</div>${saveRow()}
         </form>${rows.map((t) => rowMenuForms(`/settings/task-types/${t.id}`, taskTypeForms(t), `'${t.label}' 작업 종류를 삭제할까요? 이 종류로 만든 작업은 남지만 이름이 코드로 보입니다.`)).join("")}` : NONE}
         ${addRow({ action: "/settings/task-types", name: "label", placeholder: "새 작업 종류" })}
@@ -160,8 +159,7 @@ async function studioCalendarSection(chief = false) {
 function roomsSection(calendars = []) {
   const rooms = listRooms({ includeInactive: true });
   return `
-    <section id="rooms-section">${paneTitle("rooms")}
-      ${rooms.length ? `<form method="post" action="/settings/rooms/bulk" id="rooms-bulk-form" data-dirty-form>
+    <section id="rooms-section">  ${rooms.length ? `<form method="post" action="/settings/rooms/bulk" id="rooms-bulk-form" data-dirty-form>
         <div class="space-y-1.5">${rooms.map((r) => roomRow(r, calendars)).join("")}</div>${saveRow()}
       </form>${rooms.map((r) => rowMenuForms(`/settings/rooms/${r.id}`, roomForms(r), `'${r.name}' 장소를 삭제할까요? 이 장소로 예약된 세션은 '장소 미지정'으로 바뀝니다.`)).join("")}` : NONE}
       ${addRow({ action: "/settings/rooms", name: "room_name", placeholder: "새 장소", hidden: '<input type="hidden" name="bookable" value="1" />' })}
@@ -202,8 +200,7 @@ function roomCalendarSelect(r, calendars) {
 
 /** 예약 기본값 — 새 세션에 미리 채워지는 값 셋. 한 폼·한 저장. */
 function bookingDefaultsSection() {
-  return `${paneTitle("booking")}
-      <form method="post" action="/settings/booking-defaults" data-dirty-form>
+  return `<form method="post" action="/settings/booking-defaults" data-dirty-form>
         ${fieldRow("세션 시간", `<span class="flex items-center gap-2"><input class="input w-24" name="pro_hours" type="number" step="0.5" min="0.5" value="${esc(String(getProMinutes() / 60))}" /><span class="text-sm">시간 · 녹음 제외</span></span>`)}
         ${fieldRow("예약 담당자", `<select class="input" name="default_booker">
             <option value="">지정 안 함</option>
@@ -219,8 +216,7 @@ function studioInfoSection() {
   const s = getStudioInfo();
   const logo = getStudioLogo();
   const field = (name, label, ph = "") => fieldRow(label, `<input class="input" name="${name}" value="${esc(s[name] || "")}"${ph ? ` placeholder="${ph}"` : ""} />`);
-  return `${paneTitle("studio")}
-      <form method="post" action="/settings/studio-info" data-dirty-form>
+  return `<form method="post" action="/settings/studio-info" data-dirty-form>
         ${field("studio_biz_name", "상호")}
         ${field("studio_biz_no", "사업자번호", "000-00-00000")}
         ${field("studio_owner_name", "대표자")}
@@ -247,12 +243,11 @@ function alertsSection(chief = true) {
   const env = alerts.envWebhookActive();
   const list = mailer.getRecipients();
   if (!chief) {
-    return `${paneTitle("alerts")}${facts([["웹훅", okText(url || env, "설정됨", "없음")], ["청구 메일", okText(list.length, list.join(", "), "받는 사람 없음")]])}`;
+    return `${facts([["웹훅", okText(url || env, "설정됨", "없음")], ["청구 메일", okText(list.length, list.join(", "), "받는 사람 없음")]])}`;
   }
   const warn = (text) => `<p class="mt-1 text-xs text-warning">${text}</p>`;
   const test = (path, label) => `<form method="post" action="${path}"><button class="btn-ghost btn-sm" type="submit">${label}</button></form>`;
-  return `${paneTitle("alerts")}
-    <form method="post" action="/settings/alerts" data-dirty-form>
+  return `<form method="post" action="/settings/alerts" data-dirty-form>
       ${fieldRow("웹훅 주소", `<input class="input" name="webhook_url" value="${esc(url)}" placeholder="https://hooks.slack.com/services/…" />${env ? warn("환경변수 ALERT_WEBHOOK이 우선합니다. 이 값은 쓰이지 않습니다.") : ""}`)}
       ${fieldRow("청구 메일", `<input class="input" name="alert_email" value="${esc(mailer.getRecipientsRaw())}" placeholder="쉼표로 여러 명" />${mailer.gmailClient() ? "" : warn("구글 계정이 연결되지 않아 메일이 나가지 않습니다.")}`)}
       ${saveRow()}
@@ -390,8 +385,7 @@ function systemTab(chief) {
   const log = (title, rows) => block(title, rows.map(auditRow).join("") || NONE);
 
   // ⚠️ 접속 기록은 치프 전용 — 스태프도 이 화면에 들어오는데, 대표·치프의 IP·기기와 거부된 이메일이 들어 있다.
-  return `${paneTitle("system")}
-    ${warns.length ? block(`<span class="text-warning">확인할 것 ${warns.length}</span>`, warns.map((w) => `<p class="border-b border-border py-2.5 text-sm">${esc(w)}</p>`).join("")) : ""}
+  return `${warns.length ? block(`<span class="text-warning">확인할 것 ${warns.length}</span>`, warns.map((w) => `<p class="border-b border-border py-2.5 text-sm">${esc(w)}</p>`).join("")) : ""}
     ${block("연동", facts([
     ["자료 저장", okText(drive.isLinked(), "공유 드라이브", "서버 디스크")],
     ["구글 계정", okText(drive.isOAuthLinked(), drive.getDriveAccountEmail() || "연결됨", "연결 안 됨")],
@@ -415,25 +409,53 @@ function systemTab(chief) {
     ${chief ? log("접속 · 로그인", listAudit(50, "auth")) : ""}`;
 }
 
-/** 환경설정 메뉴 — 손이 자주 가는 순서. 이름만 보인다. */
+/** 환경설정 탭 — 손이 자주 가는 순서. chief=치프에게만 보인다. */
 const SETTINGS_NAV = [
   { key: "rooms", label: "장소" },
   { key: "tasks", label: "작업 종류" },
   { key: "booking", label: "예약 기본값" },
   { key: "users", label: "스태프 계정" },
+  { key: "perms", label: "권한", chief: true },
   { key: "studio", label: "스튜디오 정보" },
   { key: "google", label: "구글 연동" },
   { key: "alerts", label: "알림" },
   { key: "system", label: "시스템" },
 ];
-const SETTINGS_KEYS = SETTINGS_NAV.map((i) => i.key);
+/** 이 사람이 열 수 있는 화면의 키. */
+const settingsKeys = (chief) => SETTINGS_NAV.filter((i) => chief || !i.chief).map((i) => i.key);
 
-function settingsMenu(current, warnCount = 0) {
-  return SETTINGS_NAV.map((i) => {
-    const on = i.key === current;
-    const warn = i.key === "system" && warnCount ? `<span class="text-warning" aria-label="확인할 것 ${warnCount}">${warnCount}</span>` : "";
-    return `<a href="/settings?s=${i.key}"${on ? ' aria-current="page"' : ""} class="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm sm:py-2 ${on ? "bg-elevated font-medium text-fg" : "text-fg/90 hover:bg-elevated/60"}">${esc(i.label)}${warn}</a>`;
+/** 위쪽 탭. 시스템 옆 숫자 = 확인할 것 개수. */
+function settingsTabs(current, { warnCount = 0, chief = false } = {}) {
+  const keys = settingsKeys(chief);
+  return tabBar({
+    tabs: SETTINGS_NAV.filter((i) => keys.includes(i.key)).map((i) => ({ key: i.key, label: i.key === "system" && warnCount ? `${i.label} ${warnCount}` : i.label })),
+    activeKey: current,
+    hrefFn: (k) => `/settings?s=${k}`,
+  });
+}
+
+/**
+ * 권한 — 사람(행) × 할 수 있는 일(열). 저장은 한 번에(POST /settings/permissions, 치프 전용).
+ * 🔒 `user_id`를 실은 줄만 저장된다 — 치프(늘 전부 켜짐)와 화면에 없던 사람은 건드리지 않는다.
+ */
+function permissionsPane() {
+  const users = listUsers().filter((u) => u.active);
+  const rows = users.map((u) => {
+    const on = permsOf(u);
+    const locked = u.role === "chief";
+    const name = u.name || u.email;
+    return `<tr data-perm-row>
+        <th scope="row"><span class="font-medium">${esc(name)}</span> <span class="font-normal text-muted">${esc(ROLE_LABELS[u.role] || u.role)}</span>${locked ? "" : `<input type="hidden" name="user_id" value="${u.id}" />`}</th>
+        ${PERMISSIONS.map((p) => `<td><label><input type="checkbox" ${locked ? "disabled" : `name="perm_${u.id}" value="${p.key}" data-perm="${p.key}"`}${on.includes(p.key) ? " checked" : ""} aria-label="${esc(`${name} ${p.label}`)}" /></label></td>`).join("")}
+      </tr>`;
   }).join("");
+  return `<form method="post" action="/settings/permissions" data-dirty-form data-perm-form>
+      <div class="overflow-x-auto"><table class="perm-table">
+        <thead><tr><th scope="col">이름</th>${PERMISSIONS.map((p) => `<th scope="col">${esc(p.label)}</th>`).join("")}</tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+      ${saveRow()}
+    </form>`;
 }
 
 module.exports = {
@@ -449,7 +471,7 @@ module.exports = {
   systemTab,
   systemWarnings,
   isBootstrapChief,
-  SETTINGS_KEYS,
-  settingsMenu,
-  paneTitle,
+  settingsKeys,
+  settingsTabs,
+  permissionsPane,
 };
