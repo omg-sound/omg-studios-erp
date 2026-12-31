@@ -149,10 +149,12 @@ router.post("/", requireEditor, asyncHandler(async (req, res) => {
   }
 
   // 입력 상자(오늘·프로젝트)에서 추가 — 무엇이 만들어졌는지 그 화면에서 보여 준다.
-  const made = ret === "/" || /^\/projects\/\d+$/.test(ret) ? `made=${type === "task" ? created.map((t) => `t${t.id}`).join(",") : `s${created.id}`}&` : "";
+  // 작업은 어디서 시작했든 그 프로젝트로 간다 — 곡을 이어서 넣는 일이 많다(세션은 열었던 화면으로).
+  const to = type === "task" ? `/projects/${projectId}` : ret;
+  const made = to === "/" || /^\/projects\/\d+$/.test(to) ? `made=${type === "task" ? created.map((t) => `t${t.id}`).join(",") : `s${created.id}`}&` : "";
   const withParam = (path, kv) => path + (path.includes("?") ? "&" : "?") + kv;
   if (type === "task") {
-    return res.redirect(withParam(ret || `/projects/${projectId}?tab=tracks`, `${made}flash=added`));
+    return res.redirect(withParam(to, `${made}flash=added`));
   }
   const cal = await syncSessionEvent(req.user, created); // 구글 캘린더 일정 생성(fail-safe) — 커밋 뒤
   const flash = `${made}flash=${calFlash(cal, "added")}`;

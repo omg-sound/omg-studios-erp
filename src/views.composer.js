@@ -70,16 +70,17 @@ function sessionFieldset({ managers, rooms, s = {}, engineers = [], directors = 
       </fieldset>`;
 }
 
-function taskFieldset({ managers, me, on = false }) {
+/** last = 방금 추가한 작업 — 종류·담당·단가를 이어받고 곡명 칸에 커서를 둔다(같은 작업의 다음 곡). */
+function taskFieldset({ managers, me, last = null, on = false }) {
   return `
       <fieldset data-composer-kind="task"${on ? "" : " disabled hidden"}>
         <div class="composer-row">
-          <select class="input py-1.5 text-sm" name="task_type" aria-label="작업 종류">${taskTypeOptions(defaultTaskType())}</select>
-          <select class="input py-1.5 text-sm" name="engineer_id" aria-label="담당 엔지니어">${engineerSelect(managers, { engineer_id: me })}</select>
-          <div data-worker-rate class="hidden"><input class="input w-[8.5rem] py-1.5 text-sm tabular" name="worker_rate" inputmode="numeric" placeholder="외주 지급단가" aria-label="외주 지급단가" /></div>
+          <select class="input py-1.5 text-sm" name="task_type" aria-label="작업 종류">${taskTypeOptions(last ? last.task_type : defaultTaskType())}</select>
+          <select class="input py-1.5 text-sm" name="engineer_id" aria-label="담당 엔지니어">${engineerSelect(managers, last || { engineer_id: me })}</select>
+          <div data-worker-rate class="hidden"><input class="input w-[8.5rem] py-1.5 text-sm tabular" name="worker_rate" value="${last && last.worker_rate ? Number(last.worker_rate) : ""}" inputmode="numeric" placeholder="외주 지급단가" aria-label="외주 지급단가" /></div>
         </div>
         <div class="composer-row composer-grow">
-          <textarea class="input py-1.5 text-sm" name="song_title" rows="1" placeholder="곡명" aria-label="곡명(줄마다 작업 하나)" autocomplete="off" data-composer-songs></textarea>
+          <textarea class="input py-1.5 text-sm" name="song_title" rows="1" placeholder="곡명" aria-label="곡명(줄마다 작업 하나)" autocomplete="off" data-composer-songs${last ? " autofocus" : ""}></textarea>
         </div>
       </fieldset>`;
 }
@@ -91,9 +92,10 @@ function taskFieldset({ managers, me, on = false }) {
  * @param {number|null} o.me 로그인한 사람의 담당자 번호 — 예약 담당자·작업 담당 기본값
  * @param {object} [o.project] 프로젝트 화면이면 그 프로젝트 — 이름을 묻지 않는다
  * @param {"session"|"task"} [o.kind] 처음 고른 쪽
+ * @param {object} [o.lastTask] 방금 추가한 작업 — 다음 곡을 이어서 적는다
  * @param {string} [o.ret] 저장 후 돌아갈 내부 경로
  */
-function composer({ managers, rooms, me = null, project = null, kind: first = "session", ret = "/" }) {
+function composer({ managers, rooms, me = null, project = null, kind: first = "session", lastTask = null, ret = "/" }) {
   const kind = (value, label, on) => `<label><input type="radio" name="kind" value="${value}" ${on ? "checked" : ""} /><span>${label}</span></label>`;
   return `
     ${personComboOptionsScript("pc-shared-contacts", contactOptions())}${personComboCompanyScript("pc-company-shared", partyOptions({ role: "company" }))}
@@ -108,7 +110,7 @@ function composer({ managers, rooms, me = null, project = null, kind: first = "s
         </div>
       </fieldset>`}
       ${sessionFieldset({ managers, rooms, on: first === "session" })}
-      ${taskFieldset({ managers, me, on: first === "task" })}
+      ${taskFieldset({ managers, me, last: lastTask, on: first === "task" })}
       <div class="mt-3 flex items-center justify-between gap-3">
         <div class="seg" role="radiogroup" aria-label="종류">${kind("session", "세션", first === "session")}${kind("task", "작업", first === "task")}</div>
         <button class="btn-primary btn-sm" type="submit" data-composer-submit>추가</button>

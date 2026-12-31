@@ -259,6 +259,8 @@ function renderProjectDetail(req, res, p, formState = null, err = "") {
   const rooms = listRooms({ bookableOnly: true });
   const made = new Set(String(req.query.made || "").split(",").filter((k) => /^[st]\d+$/.test(k)));
   const tab = String(req.query.tab || "");
+  const tasks = listTaskGroupsForProject(req.user, p.id).groups.flatMap((g) => g.tasks);
+  const lastTask = tasks.filter((t) => made.has(`t${t.id}`)).pop() || null;
   const billable = listBillableItems(req.user, { projectId: p.id, showWaived: true });
   const canDeliver = isStaffOrChief(req.user); // 자료 전달은 대표에게 숨김
   const files = canDeliver ? listDeliverablesForProject(req.user, p.id).rows : [];
@@ -266,13 +268,13 @@ function renderProjectDetail(req, res, p, formState = null, err = "") {
     project: p,
     back,
     sessions: listSessionsForProject(req.user, p.id).rows,
-    tasks: listTaskGroupsForProject(req.user, p.id).groups.flatMap((g) => g.tasks),
+    tasks,
     billable: billable.groups.length ? billable.groups[0].items : [],
     postprod: !p.internal_support && hasPostprodSessionNeedingBilling(p.id),
     invoices: listInvoicesForProject(req.user, p.id).rows,
     managers,
     rooms,
-    composer: composer({ managers, rooms, me: (getManagerByUserId(req.user.id) || {}).id || null, project: p, kind: tab === "tracks" || [...made].some((k) => k[0] === "t") ? "task" : "session", ret: `/projects/${p.id}` }),
+    composer: composer({ managers, rooms, me: (getManagerByUserId(req.user.id) || {}).id || null, project: p, kind: tab === "tracks" || lastTask ? "task" : "session", lastTask, ret: `/projects/${p.id}` }),
     open: { session: tab === "sessions" ? Number(req.query.open) : 0, task: tab === "tracks" ? Number(req.query.expand) : 0 },
     made,
     deliverables: files.length || (canDeliver && tab === "deliverables") ? deliverablesSection({ project: p, rows: files, isAdmin: true, baseUrl: config.baseUrl }) : "",

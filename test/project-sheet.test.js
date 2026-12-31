@@ -112,6 +112,18 @@ test("입력 상자: 이름을 묻지 않고 이 프로젝트에 추가, 돌아�
   assert.ok(back.querySelector('[data-composer-kind="session"]').disabled);
 });
 
+test("작업을 추가하면 다음 곡을 이어 적는다: 종류·담당·단가를 이어받고 커서는 곡명 칸", async () => {
+  const pid = project("다음 곡");
+  const ext = d.prepare("INSERT INTO project_managers (name, active) VALUES ('이어외주', 1)").run().lastInsertRowid;
+  const res = await send("/new", { kind: "task", project_id: String(pid), return: "/", task_type: "Mastering", engineer_id: String(ext), worker_rate: "150,000", song_title: "첫 곡" });
+  const { win, doc } = await open(res.headers.get("location"));
+  const form = doc.querySelector("[data-composer]");
+  assert.ok(form.querySelector("[data-composer-songs]").hasAttribute("autofocus"));
+  const sent = formData(win, form);
+  assert.deepEqual([sent.project_id, sent.task_type, sent.engineer_id, sent.worker_rate, sent.song_title], [String(pid), "Mastering", String(ext), "150,000", ""]);
+  assert.equal((await open(`/projects/${pid}`)).doc.querySelector("[autofocus]"), null, "그냥 열면 커서를 뺏지 않는다");
+});
+
 test("세션 수정 칸을 그대로 저장해도 아무것도 안 바뀐다(자정 넘김·종일·장소 미지정)", async () => {
   const pid = project("그대로");
   const rows = [

@@ -72,14 +72,10 @@ function madeLine(m) {
     </a>`;
 }
 
-/** 추가한 세션·작업 → 확인 줄 내용. */
+/** 추가한 세션 → 확인 줄 내용. */
 function madeSession(s, projectTitle, roomName) {
   const time = s.all_day ? (s.end_date ? `~ ${dayLabel(s.end_date)} 종일` : "종일") : [s.start_time, s.end_time].filter(Boolean).join("–");
   return { href: `/projects/${s.project_id}?tab=sessions&open=${s.id}`, title: projectTitle, detail: [`${dayLabel(s.session_date)} ${time}`.trim(), s.session_type, roomName].filter(Boolean).join(" · ") };
-}
-function madeTasks(tasks, projectTitle, typeLabel) {
-  const songs = tasks.map((t) => t.song_title).filter(Boolean);
-  return { href: `/projects/${tasks[0].project_id}?tab=tracks`, title: projectTitle, detail: [typeLabel, songs.join(", ")].filter(Boolean).join(" · ") };
 }
 
 /** `todoFirst` = 처리할 일을 일정보다 위에(대표). */
@@ -98,4 +94,4 @@ function todayPage({ sessions, todos, banner = "", composer = "", made = null, t
     ${todoFirst ? "" : todo}`;
 }
 
-module.exports = { todayPage, madeSession, madeTasks };
+module.exports = { todayPage, madeSession };

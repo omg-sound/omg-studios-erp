@@ -150,7 +150,7 @@ test("작업: 프로젝트에 바로 붙고(곡명 없으면 NULL), 곡명 줄�
   const r = await post("/new", { kind: "task", project_title: "작업 앨범", task_type: types.key, work_date: "2026-11-20", song_title: "" });
   assert.equal(r.status, 302);
   const [p] = projectsTitled("작업 앨범");
-  assert.match(r.headers.get("location"), new RegExp(`^/projects/${p.id}\\?tab=tracks&flash=added`));
+  assert.match(r.headers.get("location"), new RegExp(`^/projects/${p.id}\\?made=t\\d+&flash=added`));
   const tasks = db().prepare("SELECT * FROM track_tasks WHERE project_id = ?").all(p.id);
   assert.equal(tasks.length, 1, "작업이 프로젝트에 바로 붙는다(곡 개체 없음 — 개편 2단계)");
   assert.equal(tasks[0].song_title, null, "곡명이 비면 NULL(표시는 프로젝트 이름)");

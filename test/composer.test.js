@@ -88,15 +88,14 @@ test("Enter의 기본 단추는 '추가' — 같은 이름 패널의 단추가 �
   assert.ok((/<button(?![^>]*type="button")[^>]*>/.exec(html) || [""])[0].includes("data-composer-submit"));
 });
 
-test("추가하면 오늘로 돌아와 무엇이 생겼는지 보인다(세션·작업 여러 개)", async () => {
+test("세션은 오늘로 돌아와 무엇이 생겼는지 보이고, 작업은 그 프로젝트로 가서 곡을 이어 적는다", async () => {
   const s = await send("/new", { kind: "session", return: "/", project_title: "상자 세션", artist: "상자가수", session_date: "2027-03-05", start_time: "14:00", custom_hours: "2", duration_mode: "custom", session_type: "녹음", booker_id: String(me) });
   assert.match(s.headers.get("location"), /^\/\?made=s\d+&flash=added/);
   const row = db().prepare("SELECT s.*, p.artist FROM sessions s JOIN projects p ON p.id = s.project_id WHERE p.title = '상자 세션'").get();
   assert.deepEqual([row.end_time, row.booker_id, row.artist], ["16:00", me, "상자가수"]);
   assert.match(await page(s.headers.get("location")), /data-made>[\s\S]*상자 세션[\s\S]*3월 5일 \(금\) 14:00–16:00/);
   const t = await send("/new", { kind: "task", return: "/", project_title: "상자 작업", task_type: "Mixing", song_title: "하나\n둘" });
-  assert.match(t.headers.get("location"), /^\/\?made=t\d+,t\d+&flash=added/);
-  assert.match(await page(t.headers.get("location")), /data-made>[\s\S]*상자 작업[\s\S]*하나, 둘/);
+  assert.match(t.headers.get("location"), /^\/projects\/\d+\?made=t\d+,t\d+&flash=added/);
 });
 
 test("곡명 칸 Enter = 추가, Shift+Enter·한글 조합 중은 그대로", () => {
